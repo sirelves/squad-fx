@@ -1,0 +1,23 @@
+# Dependências / build
+/**/vendor/
+/**/node_modules/
+/**/public/build/
+
+# Ambiente
+.env
+.env.backup
+.env.production
+!.env.example
+
+# Caches de ferramentas
+.phpunit.result.cache
+.phpunit.cache/
+.pint.result.cache
+*.sqlite
+
+# SO / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.playwright-mcp/

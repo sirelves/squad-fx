@@ -1,0 +1,18 @@
+parameters:
+    level: 7
+    checkImplicitMixed: true
+
+    # Analisamos o DOMÍNIO (espelha o `app/` do heartdevs.com). demo.php,
+    # bootstrap.php e router.php são scripts de entrada — fora do escopo, como lá.
+    paths:
+        - src
+
+    # Adaptadores de persistência em PDO puro: infraestrutura que em produção vira
+    # Eloquent/Postgres (ver mapa no README). Analisá-los sob checkImplicitMixed é
+    # brigar com linhas de banco `mixed` que o ORM tiparia. Fora do escopo — mesmo
+    # critério do `excludePaths` de infra no heartdevs.com. O domínio passa limpo.
+    excludePaths:
+        analyse:
+            - src/SqliteEventStore.php
+            - src/WebhookLog.php
+            - src/ProviderStore.php

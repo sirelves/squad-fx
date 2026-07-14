@@ -1,0 +1,272 @@
+<title>Squad FX — Resposta Técnica</title>
+
+<div class="dossier">
+  <div class="wrap">
+
+    <!-- ── Hero ── -->
+    <header class="hero">
+      <div class="eyebrow">He4rt · Squad FX &nbsp;→&nbsp; resposta técnica, não carta de intenção</div>
+      <h1>Não vou só dizer que <span class="amber">quero a vaga</span>.<br>Construí o <span class="teal">motor</span> dela.</h1>
+      <p class="lead">
+        A landing de vocês admite que a engenharia mora nos <strong>desvios</strong> — e não mostra
+        nenhum. Então eu peguei o pipeline BRL&nbsp;→&nbsp;USD via stablecoin e implementei o núcleo:
+        <em>event sourcing, state machine, ledger de dupla entrada, saga de compensação, webhooks
+        idempotentes e reconciliação.</em> Roda com um comando e <strong>explode se um centavo não
+        bater.</strong>
+      </p>
+      <div class="chips">
+        <span class="chip amber">PHP 8.5 · ZERO DEPENDÊNCIA</span>
+        <span class="chip teal">EVENT SOURCING</span>
+        <span class="chip purple">LEDGER DUPLA ENTRADA</span>
+        <span class="chip">SAGA · COMPENSAÇÃO</span>
+      </div>
+    </header>
+
+    <!-- ── Terminal (a prova) ── -->
+    <section>
+      <div class="terminal" role="img" aria-label="Saída real do programa demo.php">
+        <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="term-title">demo.php — squad-fx-poc</span></div>
+        <pre class="term-body"><span class="p">$</span> php demo.php
+
+  <span class="pu">┏━ Cenário 1</span>  Caminho feliz — 6 etapas, ledger fechando em zero
+  <span class="d">#01  2025-07-08T18:40:07Z</span>  <span class="t">QuoteCreated</span>         op-1001 <span class="d">v1</span>
+  <span class="d">#02  2025-07-08T18:40:14Z</span>  <span class="t">DepositConfirmed</span>     op-1001 <span class="d">v2</span>
+  <span class="d">#03  2025-07-08T18:40:21Z</span>  <span class="t">ComplianceApproved</span>   op-1001 <span class="d">v3</span>
+  <span class="d">#04  2025-07-08T18:40:28Z</span>  <span class="t">ConversionExecuted</span>   op-1001 <span class="d">v4</span>
+  <span class="d">#05  2025-07-08T18:40:35Z</span>  <span class="t">SettlementCompleted</span>  op-1001 <span class="d">v5</span>
+  <span class="d">#06  2025-07-08T18:40:42Z</span>  <span class="t">PayoutCompleted</span>      op-1001 <span class="d">v6</span>
+  <span class="d">#07  2025-07-08T18:40:49Z</span>  <span class="t">OperationReconciled</span>  op-1001 <span class="d">v7</span>
+
+  <span class="d">Balancete — cada moeda tem de somar exatamente zero:</span>
+  <span class="g">✓</span> BRL:  R$ 0,00        <span class="g">✓</span> USDC: 0.000000 USDC        <span class="g">✓</span> USD: $ 0.00
+
+  <span class="pu">┏━ Cenário 5</span>  Reconciliação — a exchange executou, mas o evento se perdeu
+  <span class="r-t">✗</span> bank_brl       ledger <span class="d">R$ 5.000,00</span>   provedor <span class="d">R$ 100,00</span>      Δ <span class="r-t">−R$ 4.900,00</span>  <span class="r-t">DIVERGÊNCIA</span>
+  <span class="r-t">✗</span> exchange_usdc  ledger <span class="d">0 USDC</span>        provedor <span class="d">976.09 USDC</span>   Δ <span class="r-t">+976.09 USDC</span>  <span class="r-t">DIVERGÊNCIA</span>
+  <span class="g">→</span> 2 divergências detectadas → operação sobe para investigação manual
+
+  <span class="a">──────────────────────────────────────────────────────────</span>
+   <span class="a">Todos os invariantes verificados. Nenhum centavo perdido.</span>
+  <span class="a">──────────────────────────────────────────────────────────</span></pre>
+      </div>
+      <p class="caption">Saída real, sem edição de números. Cada linha acima é uma asserção que executa — se o ledger não fechasse, o processo teria abortado.</p>
+    </section>
+
+    <!-- ── Máquina de estados completa ── -->
+    <section>
+      <div class="eyebrow purple-t">§ os desvios que a landing esconde</div>
+      <h2>A operação como máquina de estados <span class="dim">— completa</span></h2>
+      <p class="intro">
+        O caminho feliz é a parte fácil (a linha central). O valor do sistema está em cada
+        <span class="amber">fork</span> de compensação: expiração, reprovação de compliance, falha de
+        conversão — cada um com a sua saga de estorno. Transições ilegais são <strong>impossíveis por
+        construção</strong>, não por convenção.
+      </p>
+      <div class="diagram">
+<pre class="mermaid">
+%%{init: {'theme':'base','themeVariables':{'fontFamily':'IBM Plex Mono, ui-monospace, monospace','fontSize':'13px','primaryColor':'#18181C','primaryTextColor':'#E7E5E4','primaryBorderColor':'#3F3F46','lineColor':'#71717A','tertiaryColor':'#131316'}}}%%
+stateDiagram-v2
+  [*] --> QUOTED
+  QUOTED --> DEPOSIT_CONFIRMED: DepositConfirmed
+  QUOTED --> CANCELLED: DepositExpired
+  DEPOSIT_CONFIRMED --> IN_REVIEW: ReviewRequired
+  DEPOSIT_CONFIRMED --> COMPLIANCE_APPROVED: Approved
+  IN_REVIEW --> COMPLIANCE_APPROVED: Approved
+  DEPOSIT_CONFIRMED --> REFUNDING: Rejected
+  IN_REVIEW --> REFUNDING: Rejected
+  COMPLIANCE_APPROVED --> CONVERTED: ConversionExecuted
+  COMPLIANCE_APPROVED --> REFUNDING: ConversionFailed
+  CONVERTED --> SETTLED: SettlementCompleted
+  SETTLED --> PAID_OUT: PayoutCompleted
+  PAID_OUT --> RECONCILED: OperationReconciled
+  REFUNDING --> REFUNDED: RefundCompleted
+  RECONCILED --> [*]
+  REFUNDED --> [*]
+  CANCELLED --> [*]
+  classDef happy fill:#0f1a17,stroke:#14B8A6,color:#E7E5E4
+  classDef comp fill:#1e1512,stroke:#F59E0B,color:#E7E5E4
+  classDef done fill:#101a12,stroke:#2fbf5f,color:#E7E5E4
+  class RECONCILED done
+  class REFUNDED,CANCELLED comp
+  class CONVERTED,SETTLED,PAID_OUT happy
+</pre>
+      </div>
+    </section>
+
+    <!-- ── Invariantes provados ── -->
+    <section>
+      <div class="eyebrow teal-t">§ o que cada cenário prova</div>
+      <h2>Cinco invariantes, verificados executando</h2>
+      <div class="grid">
+        <div class="card" style="--edge:var(--amber)">
+          <div class="card-n">01</div>
+          <h3>Caminho feliz</h3>
+          <p>As 6 etapas atravessam banco, exchange e liquidez. O <strong>balancete fecha em zero</strong> nas três moedas e o estado final é reconstruído dobrando o log — não lido de um campo.</p>
+        </div>
+        <div class="card" style="--edge:var(--teal)">
+          <div class="card-n">02</div>
+          <h3>Idempotência</h3>
+          <p>O mesmo PIX chega <strong>3×</strong>; credita <strong>1×</strong>. Dedupe na inbox por <code>provider_event_id</code>, e a state machine barra o repetido por baixo. Cinto e suspensório.</p>
+        </div>
+        <div class="card" style="--edge:var(--purple)">
+          <div class="card-n">03</div>
+          <h3>Saga de estorno</h3>
+          <p>Compliance reprova <em>depois</em> do dinheiro entrar. A compensação devolve o BRL e os livros voltam a zero. Sem transação distribuída — <strong>compensação</strong>.</p>
+        </div>
+        <div class="card" style="--edge:var(--teal)">
+          <div class="card-n">04</div>
+          <h3>Transição ilegal</h3>
+          <p>Tentar converter sem depósito lança exceção. A ordem das etapas é <strong>garantida pelo tipo do estado</strong>, não por disciplina do programador.</p>
+        </div>
+        <div class="card wide" style="--edge:var(--red)">
+          <div class="card-n">05</div>
+          <h3>Reconciliação pega o dinheiro no limbo</h3>
+          <p>A exchange executou a conversão de verdade, mas o processo caiu antes de gravar o evento. A rotina cruza o extrato do provedor com o ledger e <strong>flagra as duas divergências</strong> — exatamente o pior caso de um sistema de dinheiro: “converteu e esqueceu”. Sem isso, esse valor some calado.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Decisões ── -->
+    <section>
+      <div class="eyebrow amber-t">§ as decisões que valem a conversa</div>
+      <h2>Por que assim</h2>
+      <div class="decisions">
+        <div class="dec"><span class="dec-k teal-t">Event sourcing só no núcleo.</span> Em fintech regulada o histórico <em>é</em> o produto: dá pra responder “por que foi aprovada em março?” reproduzindo os fatos. No resto seria CRUD boring — ES em tudo é over-engineering.</div>
+        <div class="dec"><span class="dec-k amber-t">Dinheiro é inteiro, com moeda.</span> A menor unidade (centavo, micro-USDC), nunca float. Somar BRL com USDC estoura na hora, não silenciosamente.</div>
+        <div class="dec"><span class="dec-k purple-t">Dupla entrada provada.</span> Toda partida soma zero por moeda, checado a cada evento. Ledger que não fecha é <em>exceção</em>, não alerta pra amanhã.</div>
+        <div class="dec"><span class="dec-k teal-t">Saga, não commit atômico.</span> Nenhuma transação cobre banco + exchange + liquidez. O que desfaz é compensação — e é onde 80% da engenharia vive.</div>
+      </div>
+    </section>
+
+    <!-- ── Produção ── -->
+    <section>
+      <div class="eyebrow">§ do POC para produção</div>
+      <h2>Migra pra Laravel + Postgres <span class="dim">sem reescrever o domínio</span></h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>No POC</th><th>Em produção</th></tr></thead>
+          <tbody>
+            <tr><td>Event store em array</td><td>Tabela <code>events</code> append-only · <code>UNIQUE(aggregate_id, version)</code></td></tr>
+            <tr><td>Projeção síncrona in-process</td><td>Transactional <strong>outbox</strong> + worker (Queue/Horizon)</td></tr>
+            <tr><td><code>WebhookInbox</code> em memória</td><td><code>UNIQUE(provider_event_id)</code> — a corrida perde no banco</td></tr>
+            <tr><td>Comandos chamados direto</td><td>Controllers finos → command handlers · <code>spatie/laravel-event-sourcing</code></td></tr>
+            <tr><td>Reconciliação manual na demo</td><td>Job agendado puxando extratos das APIs dos provedores</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ── Rodapé ── -->
+    <footer>
+      <div class="run">
+        <div class="eyebrow teal-t">como rodar</div>
+        <pre class="run-cmd"><span class="p">$</span> php demo.php   <span class="d"># sem composer install, sem banco, sem docker</span></pre>
+        <p class="foot-note">
+          Núcleo em <strong>PHP puro 8.2+</strong>, event store em memória de propósito: o que importa é o
+          domínio, não a infra. Filas, jobs assíncronos, retries e reconciliação agendada — o que a vaga
+          pede — já estão desenhados no modelo. <strong>Bora conversar quarta.</strong>
+        </p>
+        <p class="sig">he4rt developers — da comunidade para a comunidade</p>
+      </div>
+    </footer>
+
+  </div>
+</div>
+
+<style>
+  :root{
+    --bg:#0C0C0E; --panel:#131316; --panel2:#18181C; --border:#26262B; --border2:#3F3F46;
+    --amber:#F59E0B; --teal:#14B8A6; --purple:#8B5CF6; --green:#2fbf5f; --red:#F87171;
+    --text:#E7E5E4; --muted:#A1A1AA; --dim:#71717A;
+    --mono:'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+    --sans:'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  }
+  /* console deliberadamente dark — é um painel de operações; identidade fixa nos dois temas */
+  .dossier{ background:var(--bg); color:var(--text); font-family:var(--sans);
+    min-height:100vh; line-height:1.6; -webkit-font-smoothing:antialiased;
+    background-image:radial-gradient(1200px 500px at 50% -200px, rgba(245,158,11,.05), transparent 70%); }
+  .wrap{ max-width:940px; margin:0 auto; padding:0 24px; }
+  section{ padding:52px 0; border-top:1px solid var(--border); }
+
+  .eyebrow{ font-family:var(--mono); font-size:11px; letter-spacing:.18em; text-transform:uppercase;
+    color:var(--amber); margin-bottom:16px; }
+  .eyebrow.teal-t{color:var(--teal)} .eyebrow.purple-t{color:var(--purple)} .eyebrow.amber-t{color:var(--amber)}
+  h1{ font-size:clamp(2rem,5.5vw,3.4rem); font-weight:700; letter-spacing:-.03em; line-height:1.08;
+    margin:0 0 22px; text-wrap:balance; }
+  h2{ font-size:clamp(1.5rem,3vw,2rem); font-weight:700; letter-spacing:-.02em; margin:0 0 14px; text-wrap:balance; }
+  h3{ font-size:1.02rem; font-weight:700; margin:0 0 7px; letter-spacing:-.01em; }
+  .amber{color:var(--amber)} .teal{color:var(--teal)} .purple-t{color:var(--purple)}
+  .teal-t{color:var(--teal)} .amber-t{color:var(--amber)} .dim{color:var(--dim); font-weight:400}
+  strong{ color:var(--text); font-weight:600; } em{ color:var(--muted); font-style:italic; }
+  code{ font-family:var(--mono); font-size:.86em; background:var(--panel2); border:1px solid var(--border);
+    padding:1px 6px; border-radius:5px; color:var(--teal); }
+
+  .hero{ padding:72px 0 56px; }
+  .lead{ max-width:62ch; color:var(--muted); font-size:1.12rem; margin:0 0 26px; }
+  .intro, .caption, .foot-note{ max-width:64ch; color:var(--muted); }
+  .intro{ margin:0 0 26px; }
+
+  .chips{ display:flex; flex-wrap:wrap; gap:9px; }
+  .chip{ font-family:var(--mono); font-size:11px; letter-spacing:.06em; color:var(--dim);
+    border:1px solid var(--border); background:var(--panel); padding:6px 12px; border-radius:999px; }
+  .chip.amber{color:var(--amber); border-color:rgba(245,158,11,.3)}
+  .chip.teal{color:var(--teal); border-color:rgba(20,184,166,.3)}
+  .chip.purple{color:var(--purple); border-color:rgba(139,92,246,.3)}
+
+  /* Terminal */
+  .terminal{ border:1px solid var(--border2); border-radius:12px; overflow:hidden;
+    background:#0a0a0c; box-shadow:0 24px 60px -20px rgba(0,0,0,.7); }
+  .term-bar{ display:flex; align-items:center; gap:8px; padding:11px 15px; background:var(--panel2);
+    border-bottom:1px solid var(--border); }
+  .dot{ width:11px; height:11px; border-radius:50%; display:inline-block; }
+  .dot.r{background:#ff5f57} .dot.y{background:#febc2e} .dot.g{background:#28c840}
+  .term-title{ font-family:var(--mono); font-size:11px; color:var(--dim); margin-left:8px; }
+  .term-body{ margin:0; padding:20px 22px; font-family:var(--mono); font-size:12.5px; line-height:1.75;
+    color:var(--muted); overflow-x:auto; white-space:pre; }
+  .term-body .p{color:var(--teal)} .term-body .d{color:var(--dim)}
+  .term-body .t{color:var(--teal)} .term-body .g{color:var(--green)}
+  .term-body .pu{color:var(--purple); font-weight:600} .term-body .a{color:var(--amber)}
+  .term-body .r-t{color:var(--red); font-weight:600}
+  .caption{ font-size:.9rem; margin:14px 2px 0; }
+
+  /* Diagrama */
+  .diagram{ background:var(--panel); border:1px solid var(--border); border-radius:12px;
+    padding:20px; overflow-x:auto; }
+  .mermaid{ display:flex; justify-content:center; min-width:640px; }
+
+  /* Cards */
+  .grid{ display:grid; grid-template-columns:repeat(2,1fr); gap:14px; }
+  .card{ background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:22px;
+    border-left:3px solid var(--edge); position:relative; }
+  .card.wide{ grid-column:1 / -1; }
+  .card-n{ font-family:var(--mono); font-size:12px; color:var(--edge); margin-bottom:10px; letter-spacing:.1em; }
+  .card p{ color:var(--muted); font-size:.95rem; margin:0; }
+
+  /* Decisões */
+  .decisions{ display:grid; grid-template-columns:repeat(2,1fr); gap:14px; }
+  .dec{ background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:20px;
+    color:var(--muted); font-size:.95rem; }
+  .dec-k{ font-family:var(--mono); font-size:.9rem; display:block; margin-bottom:5px; }
+
+  /* Tabela */
+  .table-wrap{ overflow-x:auto; border:1px solid var(--border); border-radius:12px; }
+  table{ border-collapse:collapse; width:100%; min-width:560px; font-size:.93rem; }
+  th,td{ text-align:left; padding:13px 18px; border-bottom:1px solid var(--border); }
+  th{ font-family:var(--mono); font-size:11px; letter-spacing:.1em; text-transform:uppercase; color:var(--dim);
+    background:var(--panel2); }
+  td{ color:var(--muted); vertical-align:top; }
+  td:first-child{ color:var(--dim); white-space:nowrap; } tr:last-child td{ border-bottom:none; }
+
+  /* Rodapé */
+  footer{ padding:52px 0 72px; border-top:1px solid var(--border); }
+  .run-cmd{ font-family:var(--mono); font-size:13px; background:#0a0a0c; border:1px solid var(--border2);
+    border-radius:10px; padding:16px 18px; margin:0 0 20px; color:var(--text); overflow-x:auto; }
+  .run-cmd .p{color:var(--teal)} .run-cmd .d{color:var(--dim)}
+  .foot-note{ font-size:1rem; margin:0 0 26px; }
+  .sig{ font-family:var(--mono); font-size:11px; color:var(--dim); letter-spacing:.04em; margin:0; }
+
+  @media (max-width:680px){
+    .grid, .decisions{ grid-template-columns:1fr; }
+    .hero{ padding:52px 0 40px; }
+  }
+</style>

@@ -1,0 +1,6 @@
+var/
+.playwright-mcp/
+node_modules/
+vendor/
+*.sqlite
+.pint.result.cache

@@ -1,0 +1,36 @@
+{
+    "name": "he4rt/squad-fx-domain",
+    "description": "POC do núcleo de uma operação de câmbio digital: event sourcing, state machine, ledger de dupla entrada, saga de compensação e reconciliação.",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.2"
+    },
+    "require-dev": {
+        "laravel/pint": "^1.18",
+        "phpstan/phpstan": "^2.0",
+        "pestphp/pest": "^3.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "SquadFX\\": "src/"
+        }
+    },
+    "scripts": {
+        "demo": "php demo.php",
+        "test": "pest --compact",
+        "pint": "pint --config pint.json",
+        "test:pint": "pint --config pint.json --test",
+        "phpstan": "phpstan analyse -c phpstan.neon --memory-limit=1G",
+        "check": [
+            "@test:pint",
+            "@phpstan",
+            "@test"
+        ]
+    },
+    "config": {
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    }
+}

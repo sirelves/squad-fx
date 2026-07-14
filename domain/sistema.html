@@ -1,0 +1,1276 @@
+<title>Squad FX · Console de Operações</title>
+
+
+<div class="artifact-intro">
+  <div class="ai-wrap">
+    <div class="ai-eyebrow">He4rt · Squad FX — resposta técnica</div>
+    <h1 class="ai-title">Console de operações de câmbio <span>BRL → USD</span></h1>
+    <p class="ai-lead">
+      Sistema <b>event-sourced</b> rodando <b>100% no seu navegador</b> — mesma modelagem
+      (state machine, ledger de dupla entrada, saga de compensação, reconciliação) que roda
+      contra uma <b>API PHP + SQLite</b> real no repositório. Dois trilhos de entrada
+      (<b>FIAT/PIX</b> e <b>CRYPTO/on-chain</b>), confirmações por <b>webhook idempotente</b>,
+      limites e janela de cotação. Clique <b>“Popular exemplo”</b> e dirija o pipeline: veja
+      os eventos serem gravados, o ledger fechar em zero e a conciliação pegar divergências.
+    </p>
+  </div>
+</div>
+<div id="app"></div>
+
+<style>
+/* Squad FX — Console de Operações. Dark deliberado: é um painel de ops. */
+:root{
+  --bg:#0C0C0E; --panel:#131316; --panel2:#18181C; --panel3:#1e1e23;
+  --border:#26262B; --border2:#3F3F46;
+  --amber:#F59E0B; --teal:#14B8A6; --purple:#8B5CF6; --green:#2fbf5f; --red:#F87171; --blue:#60A5FA;
+  --text:#E7E5E4; --muted:#A1A1AA; --dim:#71717A;
+  --mono:'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --sans:'DM Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+*{ box-sizing:border-box; }
+html,body{ margin:0; height:100%; }
+body{
+  background:var(--bg); color:var(--text); font-family:var(--sans);
+  font-size:14px; line-height:1.5; -webkit-font-smoothing:antialiased;
+}
+button{ font-family:inherit; }
+code, .mono{ font-family:var(--mono); }
+::-webkit-scrollbar{ width:9px; height:9px; }
+::-webkit-scrollbar-thumb{ background:var(--border2); border-radius:6px; }
+::-webkit-scrollbar-track{ background:transparent; }
+
+/* ── Topbar ── */
+.topbar{
+  position:sticky; top:0; z-index:20; display:flex; align-items:center; gap:14px;
+  padding:12px 20px; background:rgba(12,12,14,.86); backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--border);
+}
+.brand{ display:flex; align-items:baseline; gap:10px; }
+.brand b{ font-size:15px; letter-spacing:-.01em; }
+.brand .fx{ color:var(--amber); }
+.brand small{ font-family:var(--mono); font-size:10px; letter-spacing:.16em; text-transform:uppercase; color:var(--dim); }
+.mode-badge{ font-family:var(--mono); font-size:10px; letter-spacing:.1em; padding:3px 8px; border-radius:6px;
+  border:1px solid var(--border2); color:var(--teal); }
+.mode-badge.api{ color:var(--green); border-color:rgba(47,191,95,.4); }
+.spacer{ flex:1; }
+.tbtn{ background:var(--panel2); border:1px solid var(--border); color:var(--text); border-radius:8px;
+  padding:7px 12px; font-size:12.5px; cursor:pointer; transition:border-color .15s, background .15s; }
+.tbtn:hover{ border-color:var(--border2); background:var(--panel3); }
+.tbtn.primary{ background:var(--amber); color:#1a1206; border-color:var(--amber); font-weight:600; }
+.tbtn.primary:hover{ filter:brightness(1.08); }
+.tbtn.ghost{ background:transparent; }
+.tbtn.danger:hover{ border-color:var(--red); color:var(--red); }
+.toggle{ display:flex; align-items:center; gap:7px; font-size:12px; color:var(--muted); cursor:pointer; user-select:none; }
+.toggle input{ appearance:none; width:34px; height:19px; background:var(--border); border-radius:20px; position:relative; cursor:pointer; transition:background .15s; }
+.toggle input:checked{ background:var(--teal); }
+.toggle input::after{ content:''; position:absolute; top:2px; left:2px; width:15px; height:15px; border-radius:50%; background:#fff; transition:transform .15s; }
+.toggle input:checked::after{ transform:translateX(15px); }
+
+/* ── Layout ── */
+.layout{ display:grid; grid-template-columns:320px 1fr; gap:0; align-items:start; }
+.oplist{ border-right:1px solid var(--border); min-height:calc(100vh - 52px); padding:14px; }
+.oplist-head{ display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
+.oplist-head span{ font-family:var(--mono); font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--dim); }
+.main{ padding:22px 26px; min-width:0; }
+
+/* ── Op cards (lista) ── */
+.opcard{ display:block; width:100%; text-align:left; background:var(--panel); border:1px solid var(--border);
+  border-radius:10px; padding:12px 14px; margin-bottom:9px; cursor:pointer; transition:border-color .15s, background .15s; }
+.opcard:hover{ border-color:var(--border2); }
+.opcard.sel{ border-color:var(--amber); background:var(--panel2); }
+.opcard .row1{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; }
+.opcard .oid{ font-family:var(--mono); font-size:12px; color:var(--muted); }
+.opcard .amount{ font-weight:600; font-size:14px; }
+.opcard .bnf{ font-size:11.5px; color:var(--dim); }
+
+/* ── State pill ── */
+.pill{ font-family:var(--mono); font-size:10px; letter-spacing:.06em; padding:3px 8px; border-radius:999px;
+  border:1px solid currentColor; white-space:nowrap; display:inline-block; }
+.pill.amber{ color:var(--amber); } .pill.teal{ color:var(--teal); } .pill.purple{ color:var(--purple); }
+.pill.green{ color:var(--green); } .pill.red{ color:var(--red); } .pill.dim{ color:var(--dim); }
+
+/* ── Empty ── */
+.empty{ display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px;
+  min-height:60vh; color:var(--dim); text-align:center; }
+.empty h3{ color:var(--muted); font-weight:600; margin:0; }
+
+/* ── Detail header ── */
+.dhead{ display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:22px; }
+.dhead .oid{ font-family:var(--mono); font-size:13px; color:var(--dim); margin-bottom:6px; }
+.dhead .flow{ font-size:22px; font-weight:700; letter-spacing:-.01em; }
+.dhead .flow .arrow{ color:var(--dim); margin:0 8px; font-weight:400; }
+.dhead .flow .usd{ color:var(--teal); }
+.dhead .flow .brl{ color:var(--amber); }
+.dhead .bnf{ color:var(--muted); font-size:13px; margin-top:4px; }
+
+/* ── Stepper ── */
+.stepper{ display:flex; align-items:stretch; gap:0; margin:6px 0 26px; overflow-x:auto; padding-bottom:4px; }
+.step{ flex:1; min-width:96px; text-align:center; position:relative; padding-top:26px; }
+.step .dot{ position:absolute; top:0; left:50%; transform:translateX(-50%); width:18px; height:18px; border-radius:50%;
+  background:var(--panel); border:2px solid var(--border2); z-index:2; }
+.step .bar{ position:absolute; top:8px; left:-50%; width:100%; height:2px; background:var(--border); z-index:1; }
+.step:first-child .bar{ display:none; }
+.step.done .dot{ background:var(--teal); border-color:var(--teal); }
+.step.done .bar{ background:var(--teal); }
+.step.current .dot{ background:var(--amber); border-color:var(--amber); box-shadow:0 0 0 4px rgba(245,158,11,.16); }
+.step.current .bar{ background:var(--teal); }
+.step .lbl{ font-size:11px; color:var(--dim); }
+.step.done .lbl, .step.current .lbl{ color:var(--muted); }
+.step.current .lbl{ color:var(--text); font-weight:600; }
+.step.skip .dot{ background:var(--panel); border-color:var(--border2); border-style:dashed; }
+.step.skip .bar{ background:repeating-linear-gradient(90deg,var(--border),var(--border) 4px,transparent 4px,transparent 8px); }
+.step.skip .lbl{ color:var(--dim); text-decoration:line-through; text-decoration-color:var(--border2); }
+
+.branch-note{ display:flex; align-items:center; gap:8px; padding:10px 14px; border-radius:10px; margin:-8px 0 24px;
+  font-size:13px; border:1px solid; }
+.branch-note.review{ color:var(--purple); border-color:rgba(139,92,246,.35); background:rgba(139,92,246,.07); }
+.branch-note.refund{ color:var(--red); border-color:rgba(248,113,113,.3); background:rgba(248,113,113,.06); }
+.branch-note.done{ color:var(--green); border-color:rgba(47,191,95,.3); background:rgba(47,191,95,.06); }
+.branch-note.cancel{ color:var(--dim); border-color:var(--border2); background:var(--panel); }
+.branch-note.alert{ color:var(--amber); border-color:rgba(245,158,11,.4); background:rgba(245,158,11,.08); }
+
+/* ── Action bar ── */
+.actions{ display:flex; flex-wrap:wrap; gap:8px; margin-bottom:26px; }
+.abtn{ background:var(--panel2); border:1px solid var(--border); color:var(--text); border-radius:8px;
+  padding:8px 14px; font-size:13px; cursor:pointer; transition:border-color .15s, background .15s; }
+.abtn:hover{ border-color:var(--border2); background:var(--panel3); }
+.abtn.go{ background:var(--teal); color:#04201c; border-color:var(--teal); font-weight:600; }
+.abtn.go:hover{ filter:brightness(1.08); }
+.abtn.warn:hover{ border-color:var(--amber); color:var(--amber); }
+.abtn.bad:hover{ border-color:var(--red); color:var(--red); }
+.abtn.approve{ border-color:rgba(47,191,95,.4); color:var(--green); }
+.actions .hint{ font-size:12px; color:var(--dim); align-self:center; }
+
+/* ── Panels grid ── */
+.panels{ display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+.panel{ background:var(--panel); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+.panel h4{ margin:0; padding:12px 16px; font-size:11px; font-family:var(--mono); letter-spacing:.12em;
+  text-transform:uppercase; color:var(--dim); border-bottom:1px solid var(--border); background:var(--panel2); }
+.panel .body{ padding:6px 0; max-height:340px; overflow:auto; }
+
+/* ── Event log ── */
+.evt{ display:grid; grid-template-columns:26px 1fr auto; gap:10px; padding:8px 16px; align-items:baseline; }
+.evt:not(:last-child){ border-bottom:1px solid rgba(38,38,43,.6); }
+.evt .seq{ font-family:var(--mono); font-size:11px; color:var(--dim); }
+.evt .name{ font-family:var(--mono); font-size:12.5px; color:var(--teal); }
+.evt .name.fail{ color:var(--red); }
+.evt .meta{ font-size:11px; color:var(--dim); text-align:right; }
+.evt .sub{ grid-column:2 / -1; font-size:11.5px; color:var(--dim); margin-top:2px; }
+
+/* ── Ledger table ── */
+.ltab{ width:100%; border-collapse:collapse; font-size:12.5px; }
+.ltab td{ padding:7px 16px; border-bottom:1px solid rgba(38,38,43,.6); }
+.ltab td.acc{ font-family:var(--mono); color:var(--muted); font-size:12px; }
+.ltab td.val{ text-align:right; font-family:var(--mono); font-variant-numeric:tabular-nums; }
+.ltab td.val.neg{ color:var(--dim); }
+.tb-chips{ display:flex; gap:8px; flex-wrap:wrap; padding:12px 16px; border-top:1px solid var(--border); }
+.tb-chip{ font-family:var(--mono); font-size:11px; padding:4px 10px; border-radius:999px; border:1px solid rgba(47,191,95,.35); color:var(--green); }
+.tb-chip.bad{ border-color:rgba(248,113,113,.4); color:var(--red); }
+
+/* ── Global section ── */
+.global{ margin-top:30px; padding-top:26px; border-top:1px solid var(--border); }
+.global h3{ font-size:13px; font-family:var(--mono); letter-spacing:.1em; text-transform:uppercase; color:var(--dim); margin:0 0 14px; }
+.recon{ width:100%; border-collapse:collapse; font-size:12.5px; background:var(--panel); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+.recon th{ font-family:var(--mono); font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--dim);
+  text-align:left; padding:10px 16px; background:var(--panel2); border-bottom:1px solid var(--border); }
+.recon td{ padding:10px 16px; border-bottom:1px solid rgba(38,38,43,.6); font-family:var(--mono); font-variant-numeric:tabular-nums; }
+.recon td.acc{ color:var(--muted); }
+.recon tr.bad td{ background:rgba(248,113,113,.05); }
+.recon .ok{ color:var(--green); } .recon .flag{ color:var(--red); font-weight:600; }
+.recon-summary{ margin-top:10px; font-size:13px; }
+.recon-summary.ok{ color:var(--green); } .recon-summary.bad{ color:var(--red); }
+
+/* ── Modal ── */
+.overlay{ position:fixed; inset:0; background:rgba(0,0,0,.6); display:flex; align-items:center; justify-content:center; z-index:40; padding:20px; }
+.modal{ background:var(--panel); border:1px solid var(--border2); border-radius:14px; padding:26px; width:100%; max-width:420px; }
+.modal h3{ margin:0 0 4px; font-size:18px; }
+.modal p.sub{ margin:0 0 18px; color:var(--muted); font-size:13px; }
+.field{ margin-bottom:14px; }
+.field label{ display:block; font-size:12px; color:var(--muted); margin-bottom:5px; }
+.field input{ width:100%; background:var(--panel2); border:1px solid var(--border); border-radius:8px; padding:9px 12px;
+  color:var(--text); font-family:var(--mono); font-size:13px; }
+.field input:focus{ outline:2px solid var(--amber); outline-offset:1px; border-color:var(--amber); }
+.field .hint{ font-size:11px; color:var(--dim); margin-top:4px; }
+.seg{ display:flex; gap:6px; }
+.seg-btn{ flex:1; background:var(--panel2); border:1px solid var(--border); color:var(--muted); border-radius:8px; padding:9px 8px; font-size:11.5px; cursor:pointer; transition:border-color .15s, color .15s; }
+.seg-btn:hover{ border-color:var(--border2); }
+.seg-btn.on{ border-color:var(--amber); color:var(--text); background:var(--panel3); }
+.preview{ background:var(--panel2); border:1px solid var(--border); border-radius:8px; padding:12px; font-family:var(--mono);
+  font-size:12px; color:var(--muted); margin-bottom:18px; line-height:1.7; }
+.preview .teal{ color:var(--teal); } .preview .amber{ color:var(--amber); }
+.modal-actions{ display:flex; gap:10px; justify-content:flex-end; }
+
+/* ── Toast ── */
+.toast{ position:fixed; bottom:22px; left:50%; transform:translateX(-50%); background:var(--panel3);
+  border:1px solid var(--border2); border-radius:10px; padding:11px 18px; font-size:13px; z-index:50;
+  box-shadow:0 12px 40px -10px rgba(0,0,0,.6); max-width:90vw; }
+.toast.err{ border-color:var(--red); color:var(--red); }
+.toast.ok{ border-color:var(--teal); }
+
+/* notificações (projeção de eventos) */
+.notes{ display:flex; flex-direction:column; }
+.note{ display:flex; align-items:center; gap:10px; padding:9px 16px; font-size:13px; border-bottom:1px solid var(--border); }
+.note:last-child{ border-bottom:none; }
+.note .dot{ width:7px; height:7px; border-radius:50%; flex:none; background:var(--dim); }
+.note.success .dot{ background:var(--green); } .note.warn .dot{ background:var(--amber); }
+.note.error .dot{ background:var(--red); } .note.info .dot{ background:var(--blue); }
+.note.success{ color:var(--green); } .note.warn{ color:var(--amber); } .note.error{ color:var(--red); }
+.note .nmsg{ flex:1; color:var(--text); }
+.note.warn .nmsg{ color:var(--amber); } .note.error .nmsg{ color:var(--red); } .note.success .nmsg{ color:var(--green); }
+.note .nop{ font-family:var(--mono); font-size:11px; color:var(--dim); }
+
+/* estatística de webhook */
+.whk-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:1px; background:var(--border); padding:1px 0; }
+.whk-cell{ display:flex; flex-direction:column; align-items:center; gap:4px; padding:16px 8px; background:var(--panel); }
+.whk-cell .whk-n{ font-family:var(--mono); font-size:26px; font-weight:600; color:var(--text); }
+.whk-cell .whk-l{ font-size:10.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); }
+.whk-cell.good .whk-n{ color:var(--teal); }
+
+@media (prefers-reduced-motion: reduce){ *{ transition:none !important; } }
+@media (max-width:820px){
+  .layout{ grid-template-columns:1fr; }
+  .oplist{ border-right:none; border-bottom:1px solid var(--border); min-height:0; }
+  .panels{ grid-template-columns:1fr; }
+}
+
+
+.artifact-intro{ background:linear-gradient(180deg, rgba(245,158,11,.06), transparent); border-bottom:1px solid var(--border); }
+.ai-wrap{ max-width:1100px; margin:0 auto; padding:34px 24px 26px; }
+.ai-eyebrow{ font-family:var(--mono); font-size:11px; letter-spacing:.18em; text-transform:uppercase; color:var(--amber); margin-bottom:12px; }
+.ai-title{ font-size:clamp(1.5rem,3.4vw,2.2rem); font-weight:700; letter-spacing:-.02em; margin:0 0 12px; }
+.ai-title span{ color:var(--teal); }
+.ai-lead{ max-width:70ch; color:var(--muted); font-size:15px; margin:0; }
+.ai-lead b{ color:var(--text); font-weight:600; }
+</style>
+
+<script>
+/**
+ * Squad FX — motor de domínio (JS), espelho fiel do núcleo em PHP.
+ *
+ * Event sourcing, state machine, ledger de dupla entrada, saga de compensação,
+ * webhook idempotente, dois trilhos de entrada (FIAT/PIX e CRYPTO/on-chain).
+ * A ÚNICA verdade persistida é o log de eventos; todo o resto é projeção.
+ *
+ * Nomes de eventos no padrão da spec do Daniel: quote.created, deposit.confirmed…
+ */
+(function (global) {
+  'use strict';
+
+  // ─────────────── Money / Currency ───────────────
+  var CURRENCIES = { BRL: { code: 'BRL', decimals: 2 }, USD: { code: 'USD', decimals: 2 }, USDC: { code: 'USDC', decimals: 6 } };
+  var scaleOf = function (c) { return Math.pow(10, CURRENCIES[c].decimals); };
+
+  function formatMoney(minor, cur) {
+    var d = CURRENCIES[cur].decimals, v = minor / scaleOf(cur);
+    if (cur === 'BRL') return 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+    if (cur === 'USD') return '$ ' + v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+    return v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) + ' USDC';
+  }
+
+  // ─────────────── State machine ───────────────
+  var State = {
+    QUOTED: 'QUOTED', DEPOSIT_CONFIRMED: 'DEPOSIT_CONFIRMED', IN_REVIEW: 'IN_REVIEW',
+    COMPLIANCE_APPROVED: 'COMPLIANCE_APPROVED', CONVERTED: 'CONVERTED', SETTLED: 'SETTLED',
+    PAID_OUT: 'PAID_OUT', RECONCILED: 'RECONCILED', REFUNDING: 'REFUNDING',
+    REFUNDED: 'REFUNDED', CANCELLED: 'CANCELLED', FAILED: 'FAILED',
+  };
+  var TERMINAL = new Set([State.RECONCILED, State.REFUNDED, State.CANCELLED]);
+  var CHANNEL = { FIAT: 'FIAT', CRYPTO: 'CRYPTO' };
+  var QUOTE_TTL_SECONDS = 900; // 15 min
+  var IOF_BPS = 38;            // 0,38% imposto sobre operação de câmbio (FIAT)
+  function nowEpoch() { return Math.floor(new Date().getTime() / 1000); }
+
+  function limitsFor(currency) {
+    if (currency === 'USDC') return [10000000, 200000000000]; // 10 – 200.000 USDC
+    return [10000, 5000000]; // R$ 100 – R$ 50.000
+  }
+
+  class DomainError extends Error {}
+  class ConcurrencyError extends Error {}
+
+  class FxOperation {
+    constructor(id) {
+      this.id = id; this.version = 0; this.uncommitted = []; this.state = null;
+      this.channel = CHANNEL.FIAT; this.entryCurrency = 'BRL';
+      this.gross = 0; this.fee = 0; this.iof = 0; this.net = 0; this.quotedRate = 0;
+      this.beneficiary = 'Beneficiário Intl.'; this.expiresAt = 0; this.usdcOut = null; this.usdOut = null;
+    }
+
+    static quote(id, grossMinor, rate, feeBps, beneficiary, channel, createdAtEpoch) {
+      channel = (String(channel).toUpperCase() === CHANNEL.CRYPTO) ? CHANNEL.CRYPTO : CHANNEL.FIAT;
+      var entry = channel === CHANNEL.CRYPTO ? 'USDC' : 'BRL';
+      if (grossMinor <= 0) throw new DomainError('Valor da cotação deve ser positivo.');
+      if (rate <= 0) throw new DomainError('Taxa de câmbio deve ser positiva.');
+      var lim = limitsFor(entry);
+      if (grossMinor < lim[0] || grossMinor > lim[1]) {
+        throw new DomainError('Valor fora dos limites da operação (' + formatMoney(lim[0], entry) + ' – ' + formatMoney(lim[1], entry) + ').');
+      }
+      var fee = Math.floor((grossMinor * feeBps) / 10000);
+      var iofBps = channel === CHANNEL.FIAT ? IOF_BPS : 0;
+      var iof = Math.floor((grossMinor * iofBps) / 10000);
+      var net = grossMinor - fee - iof;
+      var op = new FxOperation(id);
+      op._record('quote.created', {
+        gross: grossMinor, fee: fee, iof: iof, net: net, quoted_rate: rate, fee_bps: feeBps, iof_bps: iofBps,
+        beneficiary: beneficiary || 'Beneficiário Intl.', channel: channel, entry_currency: entry,
+        quote_ttl_seconds: QUOTE_TTL_SECONDS, expires_at: createdAtEpoch > 0 ? createdAtEpoch + QUOTE_TTL_SECONDS : 0,
+      });
+      return op;
+    }
+
+    static reconstitute(id, history) { var op = new FxOperation(id); history.forEach(function (e) { op._apply(e); }); return op; }
+
+    confirmDeposit(ref, amountMinor, now) {
+      this._assert(State.QUOTED);
+      if (this.expiresAt > 0 && now > 0 && now > this.expiresAt) {
+        this._record('deposit.expired', { reason: 'deposit_after_quote_window', received_at: now });
+        this._record('operation.cancelled', { reason: 'deposit_window_expired' });
+        return;
+      }
+      if (amountMinor !== this.gross) throw new DomainError('Depósito diverge do cotado.');
+      this._record('deposit.confirmed', { provider_ref: ref, amount: amountMinor, currency: this.entryCurrency, channel: this.channel });
+    }
+    expireQuote() {
+      this._assert(State.QUOTED);
+      this._record('quote.expired', {});
+      this._record('operation.cancelled', { reason: 'quote_window_expired' });
+    }
+    flagComplianceReview(reason) { this._assert(State.DEPOSIT_CONFIRMED); this._record('compliance.review_required', { reason: reason }); }
+    approveCompliance(ref) { this._assert(State.DEPOSIT_CONFIRMED, State.IN_REVIEW); this._record('compliance.approved', { screening_ref: ref }); }
+    rejectCompliance(reason) {
+      this._assert(State.DEPOSIT_CONFIRMED, State.IN_REVIEW);
+      this._record('compliance.rejected', { reason: reason });
+      this._record('refund.initiated', { reason: 'compliance_rejected', amount: this.gross, currency: this.entryCurrency });
+    }
+    executeConversion(execRate, tolBps) {
+      this._assert(State.COMPLIANCE_APPROVED);
+      if (this.channel !== CHANNEL.FIAT) throw new DomainError('Conversão só no trilho FIAT — no CRYPTO os fundos já entram em stablecoin.');
+      var usdcDecimal = (this.net / scaleOf('BRL')) / execRate;
+      var usdcOut = Math.round(usdcDecimal * scaleOf('USDC'));
+      var slip = Math.round((Math.abs(execRate - this.quotedRate) / this.quotedRate) * 10000);
+      this._record('conversion.executed', {
+        executed_rate: execRate, net_brl: this.net, fee_brl: this.fee, iof_brl: this.iof,
+        usdc_out: usdcOut, slippage_bps: slip, slippage_alert: slip > tolBps,
+      });
+    }
+    failConversion(reason) {
+      this._assert(State.COMPLIANCE_APPROVED);
+      if (this.channel !== CHANNEL.FIAT) throw new DomainError('Falha de conversão só se aplica ao trilho FIAT.');
+      this._record('conversion.failed', { reason: reason });
+      this._record('refund.initiated', { reason: 'conversion_failed', amount: this.gross, currency: this.entryCurrency });
+    }
+    completeSettlement() {
+      var scaleGap = scaleOf('USDC') / scaleOf('USD');
+      if (this.channel === CHANNEL.CRYPTO) {
+        this._assert(State.COMPLIANCE_APPROVED);
+        var usdcIn = this.usdcOut;
+        this._record('settlement.completed', {
+          channel: CHANNEL.CRYPTO, gross_usdc: this.gross, fee_usdc: this.fee, net_usdc: this.net,
+          usdc_in: usdcIn, usd_out: Math.floor(usdcIn / scaleGap),
+        });
+        return;
+      }
+      this._assert(State.CONVERTED);
+      this._record('settlement.completed', { channel: CHANNEL.FIAT, usdc_in: this.usdcOut, usd_out: Math.floor(this.usdcOut / scaleGap) });
+    }
+    completePayout(ref) { this._assert(State.SETTLED); this._record('payout.completed', { provider_ref: ref, usd: this.usdOut }); }
+    reconcile() { this._assert(State.PAID_OUT); this._record('operation.reconciled', {}); }
+    completeRefund(ref) { this._assert(State.REFUNDING); this._record('refund.completed', { provider_ref: ref, amount: this.gross, currency: this.entryCurrency }); }
+
+    _record(type, payload) {
+      var e = { type: type, aggregate_id: this.id, aggregate_version: this.version + 1, payload: payload };
+      this._apply(e); this.uncommitted.push(e);
+    }
+    _apply(e) {
+      this.version = e.aggregate_version; var p = e.payload;
+      switch (e.type) {
+        case 'quote.created':
+          this.channel = p.channel || CHANNEL.FIAT; this.entryCurrency = p.entry_currency || 'BRL';
+          this.gross = p.gross; this.fee = p.fee; this.iof = p.iof || 0; this.net = p.net; this.quotedRate = p.quoted_rate;
+          this.beneficiary = p.beneficiary; this.expiresAt = p.expires_at || 0; this.state = State.QUOTED; break;
+        case 'deposit.confirmed':
+          if (this.channel === CHANNEL.CRYPTO) this.usdcOut = this.net;
+          this.state = State.DEPOSIT_CONFIRMED; break;
+        case 'deposit.expired': break;
+        case 'quote.expired': break;
+        case 'operation.cancelled': this.state = State.CANCELLED; break;
+        case 'compliance.review_required': this.state = State.IN_REVIEW; break;
+        case 'compliance.approved': this.state = State.COMPLIANCE_APPROVED; break;
+        case 'compliance.rejected': this.state = State.FAILED; break;
+        case 'conversion.executed': this.usdcOut = p.usdc_out; this.state = State.CONVERTED; break;
+        case 'conversion.failed': this.state = State.FAILED; break;
+        case 'settlement.completed': this.usdOut = p.usd_out; this.state = State.SETTLED; break;
+        case 'payout.completed': this.state = State.PAID_OUT; break;
+        case 'operation.reconciled': this.state = State.RECONCILED; break;
+        case 'refund.initiated': this.state = State.REFUNDING; break;
+        case 'refund.completed': this.state = State.REFUNDED; break;
+      }
+    }
+    _assert() {
+      var allowed = Array.prototype.slice.call(arguments);
+      if (allowed.indexOf(this.state) === -1) throw new DomainError('Transição inválida: ' + this.id + ' está ' + this.state + ', esperado ' + allowed.join(' | ') + '.');
+    }
+    pull() { var e = this.uncommitted; this.uncommitted = []; return e; }
+  }
+
+  // ─────────────── Ledger (projeção) ───────────────
+  function ledgerPostings(event) {
+    var p = event.payload;
+    switch (event.type) {
+      case 'deposit.confirmed':
+        return (p.currency === 'USDC')
+          ? [['wallet_usdc', p.amount, 'USDC'], ['customer_hold_usdc', -p.amount, 'USDC']]
+          : [['bank_brl', p.amount, 'BRL'], ['customer_hold_brl', -p.amount, 'BRL']];
+      case 'conversion.executed':
+        return [
+          ['customer_hold_brl', p.fee_brl, 'BRL'], ['fee_revenue_brl', -p.fee_brl, 'BRL'],
+          ['customer_hold_brl', p.iof_brl || 0, 'BRL'], ['tax_payable_brl', -(p.iof_brl || 0), 'BRL'],
+          ['bank_brl', -p.net_brl, 'BRL'], ['customer_hold_brl', p.net_brl, 'BRL'],
+          ['exchange_usdc', p.usdc_out, 'USDC'], ['conversion_suspense_usdc', -p.usdc_out, 'USDC'],
+        ];
+      case 'settlement.completed':
+        if (p.channel === 'CRYPTO') return [
+          ['customer_hold_usdc', p.fee_usdc, 'USDC'], ['fee_revenue_usdc', -p.fee_usdc, 'USDC'],
+          ['wallet_usdc', -p.net_usdc, 'USDC'], ['customer_hold_usdc', p.net_usdc, 'USDC'],
+          ['liquidity_usd', p.usd_out, 'USD'], ['conversion_suspense_usd', -p.usd_out, 'USD'],
+        ];
+        return [
+          ['exchange_usdc', -p.usdc_in, 'USDC'], ['liquidity_usdc', p.usdc_in, 'USDC'],
+          ['liquidity_usdc', -p.usdc_in, 'USDC'], ['conversion_suspense_usdc', p.usdc_in, 'USDC'],
+          ['liquidity_usd', p.usd_out, 'USD'], ['conversion_suspense_usd', -p.usd_out, 'USD'],
+        ];
+      case 'payout.completed':
+        return [['liquidity_usd', -p.usd, 'USD'], ['beneficiary_usd', p.usd, 'USD']];
+      case 'refund.completed':
+        return (p.currency === 'USDC')
+          ? [['wallet_usdc', -p.amount, 'USDC'], ['customer_hold_usdc', p.amount, 'USDC']]
+          : [['bank_brl', -p.amount, 'BRL'], ['customer_hold_brl', p.amount, 'BRL']];
+      default: return [];
+    }
+  }
+
+  class Ledger {
+    constructor() { this.balances = {}; }
+    project(event) {
+      var postings = ledgerPostings(event);
+      if (!postings.length) return;
+      var sums = {};
+      postings.forEach(function (r) { sums[r[2]] = (sums[r[2]] || 0) + r[1]; });
+      Object.keys(sums).forEach(function (c) { if (sums[c] !== 0) throw new Error('Partida desbalanceada em ' + event.type + ' (' + c + '): ' + sums[c]); });
+      var self = this;
+      postings.forEach(function (r) {
+        if (!self.balances[r[0]]) self.balances[r[0]] = { minor: 0, currency: r[2] };
+        self.balances[r[0]].minor += r[1];
+      });
+    }
+    balance(account) { return this.balances[account] ? this.balances[account].minor : 0; }
+    nonZero() {
+      var self = this;
+      return Object.keys(this.balances).filter(function (k) { return self.balances[k].minor !== 0; })
+        .map(function (k) { return { account: k, minor: self.balances[k].minor, currency: self.balances[k].currency }; });
+    }
+    trialBalance() {
+      var t = {}, self = this;
+      Object.keys(this.balances).forEach(function (k) { var b = self.balances[k]; t[b.currency] = (t[b.currency] || 0) + b.minor; });
+      return t;
+    }
+  }
+
+  // ─────────────── Provider mirror (mundo real) ───────────────
+  function providerEffects(event) {
+    var p = event.payload;
+    switch (event.type) {
+      case 'deposit.confirmed':
+        return (p.currency === 'USDC') ? [['wallet_usdc', p.amount, 'USDC']] : [['bank_brl', p.amount, 'BRL']];
+      case 'conversion.executed':
+        return [['bank_brl', -p.net_brl, 'BRL'], ['exchange_usdc', p.usdc_out, 'USDC']];
+      case 'settlement.completed':
+        return (p.channel === 'CRYPTO')
+          ? [['wallet_usdc', -p.net_usdc, 'USDC'], ['liquidity_usd', p.usd_out, 'USD']]
+          : [['exchange_usdc', -p.usdc_in, 'USDC'], ['liquidity_usd', p.usd_out, 'USD']];
+      case 'payout.completed': return [['liquidity_usd', -p.usd, 'USD']];
+      case 'refund.completed':
+        return (p.currency === 'USDC') ? [['wallet_usdc', -p.amount, 'USDC']] : [['bank_brl', -p.amount, 'BRL']];
+      default: return [];
+    }
+  }
+  var RECONCILED_ACCOUNTS = { bank_brl: 'BRL', wallet_usdc: 'USDC', exchange_usdc: 'USDC', liquidity_usd: 'USD' };
+
+  // ─────────────── Notificações (projeção derivada dos eventos) ───────────────
+  function notificationFor(e) {
+    var p = e.payload, id = e.aggregate_id;
+    switch (e.type) {
+      case 'compliance.review_required': return { sev: 'warn', msg: 'Revisão manual de compliance necessária', op: id };
+      case 'compliance.rejected': return { sev: 'error', msg: 'Compliance reprovou — estorno iniciado', op: id };
+      case 'conversion.executed': return p.slippage_alert ? { sev: 'warn', msg: 'Slippage de ' + p.slippage_bps + ' bps acima da tolerância', op: id } : null;
+      case 'conversion.failed': return { sev: 'error', msg: 'Conversão falhou — estorno iniciado', op: id };
+      case 'deposit.expired': return { sev: 'info', msg: 'Depósito fora da janela — operação cancelada', op: id };
+      case 'quote.expired': return { sev: 'info', msg: 'Cotação expirada — operação cancelada', op: id };
+      case 'refund.completed': return { sev: 'info', msg: 'Estorno concluído', op: id };
+      case 'operation.reconciled': return { sev: 'success', msg: 'Operação conciliada e encerrada', op: id };
+      default: return null;
+    }
+  }
+
+  // ─────────────── Engine ───────────────
+  class Engine {
+    constructor(storage) { this.storage = storage || memoryStorage(); this._load(); }
+    _load() {
+      this.events = readJson(this.storage, 'squadfx.events', []);
+      this.providers = readJson(this.storage, 'squadfx.providers', {});
+      this.webhooks = readJson(this.storage, 'squadfx.webhooks', {});
+      this.counter = readJson(this.storage, 'squadfx.counter', 1000);
+      this.whkDelivered = readJson(this.storage, 'squadfx.whkDelivered', 0);
+    }
+    _persist() {
+      this.storage.setItem('squadfx.events', JSON.stringify(this.events));
+      this.storage.setItem('squadfx.providers', JSON.stringify(this.providers));
+      this.storage.setItem('squadfx.webhooks', JSON.stringify(this.webhooks));
+      this.storage.setItem('squadfx.counter', JSON.stringify(this.counter));
+      this.storage.setItem('squadfx.whkDelivered', JSON.stringify(this.whkDelivered));
+    }
+    _streamFor(id) { return this.events.filter(function (e) { return e.aggregate_id === id; }); }
+    _versionOf(id) { var s = this._streamFor(id); return s.length ? s[s.length - 1].aggregate_version : 0; }
+    _load_(id) { var s = this._streamFor(id); if (!s.length) throw new DomainError('Operação ' + id + ' não existe.'); return FxOperation.reconstitute(id, s); }
+
+    _save(op) {
+      var news = op.pull(); if (!news.length) return;
+      if (this._versionOf(op.id) !== op.version - news.length) throw new ConcurrencyError('Conflito de concorrência em ' + op.id);
+      var self = this;
+      news.forEach(function (e) {
+        e.seq = self.events.length + 1; e.occurred_at = new Date().toISOString();
+        self.events.push(e); self._mirror(e);
+      });
+      this._persist();
+    }
+    _mirror(event) {
+      var self = this, id = event.aggregate_id;
+      providerEffects(event).forEach(function (r) {
+        if (!self.providers[id]) self.providers[id] = {};
+        if (!self.providers[id][r[0]]) self.providers[id][r[0]] = { minor: 0, currency: r[2] };
+        self.providers[id][r[0]].minor += r[1];
+      });
+    }
+    createOperation(grossMinor, rate, feeBps, beneficiary, channel) {
+      var id = 'op-' + (++this.counter);
+      this._save(FxOperation.quote(id, grossMinor, rate, feeBps, beneficiary, channel, nowEpoch()));
+      return id;
+    }
+
+    // Webhook idempotente: toda entrega conta (retry), mas processa 1x.
+    ingestWebhook(providerEventId, provider, opId) {
+      this.whkDelivered = (this.whkDelivered || 0) + 1;
+      if (this.webhooks[providerEventId]) { this._persist(); return { duplicate: true }; }
+      this.webhooks[providerEventId] = { provider: provider, at: new Date().toISOString() };
+      this._persist();
+      this.advance(opId);
+      return { duplicate: false };
+    }
+
+    advance(id) {
+      var op = this._load_(id);
+      switch (op.state) {
+        case State.QUOTED: op.confirmDeposit((op.channel === CHANNEL.CRYPTO ? '0x' : 'pix-') + rnd(), op.gross, nowEpoch()); break;
+        case State.DEPOSIT_CONFIRMED: op.approveCompliance('scr-' + rnd()); break;
+        case State.IN_REVIEW: throw new DomainError('Operação em revisão manual — decida aprovar ou reprovar.');
+        case State.COMPLIANCE_APPROVED:
+          if (op.channel === CHANNEL.CRYPTO) op.completeSettlement();
+          else op.executeConversion(round2(op.quotedRate * 1.004), 100);
+          break;
+        case State.CONVERTED: op.completeSettlement(); break;
+        case State.SETTLED: op.completePayout('swift-' + rnd()); break;
+        case State.PAID_OUT: op.reconcile(); break;
+        case State.REFUNDING: op.completeRefund('refund-' + rnd()); break;
+        default: throw new DomainError('Operação em estado terminal: ' + op.state);
+      }
+      this._save(op);
+    }
+
+    // Executa a conversão a uma taxa fora da tolerância → dispara slippage_alert.
+    convertHighSlippage(id) {
+      var op = this._load_(id);
+      if (op.channel !== CHANNEL.FIAT) throw new DomainError('Slippage só se aplica ao trilho FIAT (conversão na exchange).');
+      op.executeConversion(round2(op.quotedRate * 1.03), 100); // ~300 bps vs tolerância 100
+      this._save(op);
+    }
+    flagReview(id) { var op = this._load_(id); op.flagComplianceReview('match potencial em screening (PEP/sanções)'); this._save(op); }
+    approveCompliance(id) { var op = this._load_(id); op.approveCompliance('scr-manual-' + rnd()); this._save(op); }
+    rejectCompliance(id) { var op = this._load_(id); op.rejectCompliance('reprovado na revisão manual'); this._save(op); }
+    expireQuote(id) { var op = this._load_(id); op.expireQuote(); this._save(op); }
+    failConversion(id) { var op = this._load_(id); op.failConversion('exchange sem liquidez para o par'); this._save(op); }
+
+    injectLostEvent(id) {
+      var op = this._load_(id);
+      if (op.state !== State.COMPLIANCE_APPROVED || op.channel !== CHANNEL.FIAT) throw new DomainError('Só dá para "perder" a conversão a partir de COMPLIANCE_APPROVED no trilho FIAT.');
+      var usdcOut = Math.round(((op.net / scaleOf('BRL')) / round2(op.quotedRate * 1.004)) * scaleOf('USDC'));
+      this._mirror({ type: 'conversion.executed', aggregate_id: id, payload: { net_brl: op.net, usdc_out: usdcOut } });
+      this._persist();
+    }
+
+    listOperations() {
+      var seen = {}, ids = [];
+      this.events.forEach(function (e) { if (!seen[e.aggregate_id]) { seen[e.aggregate_id] = true; ids.push(e.aggregate_id); } });
+      var self = this;
+      return ids.map(function (id) {
+        var stream = self._streamFor(id), op = FxOperation.reconstitute(id, stream);
+        return { id: op.id, state: op.state, channel: op.channel, gross: op.gross, currency: op.entryCurrency,
+          beneficiary: op.beneficiary, terminal: TERMINAL.has(op.state), events: stream.length,
+          slippageAlert: stream.some(function (e) { return e.type === 'conversion.executed' && e.payload.slippage_alert; }),
+          updatedAt: stream[stream.length - 1].occurred_at };
+      }).reverse();
+    }
+
+    getOperation(id) {
+      var stream = this._streamFor(id), op = FxOperation.reconstitute(id, stream);
+      var ledger = new Ledger(), conversion = null;
+      stream.forEach(function (e) { ledger.project(e); if (e.type === 'conversion.executed') conversion = e.payload; });
+      return {
+        id: op.id, state: op.state, terminal: TERMINAL.has(op.state), channel: op.channel, entryCurrency: op.entryCurrency,
+        gross: op.gross, fee: op.fee, iof: op.iof, net: op.net, quotedRate: op.quotedRate, expiresAt: op.expiresAt,
+        usdcOut: op.usdcOut, usdOut: op.usdOut, estimatedUsd: this._estimatedUsd(op),
+        beneficiary: op.beneficiary, conversion: conversion, events: stream, ledger: ledger.nonZero(), trialBalance: ledger.trialBalance(),
+      };
+    }
+
+    notifications() {
+      var out = [];
+      this.events.forEach(function (e) {
+        var n = notificationFor(e);
+        if (n) { n.seq = e.seq; n.at = e.occurred_at; out.push(n); }
+      });
+      return out.reverse();
+    }
+
+    webhookStats() {
+      return { delivered: this.whkDelivered || 0, processed: Object.keys(this.webhooks).length };
+    }
+    _estimatedUsd(op) {
+      if (op.usdOut != null) return op.usdOut;
+      if (op.channel === CHANNEL.CRYPTO) return Math.floor(op.net / (scaleOf('USDC') / scaleOf('USD')));
+      return Math.round(op.net / op.quotedRate);
+    }
+
+    globalLedger() { var l = new Ledger(); this.events.forEach(function (e) { l.project(e); }); return { balances: l.nonZero(), trialBalance: l.trialBalance() }; }
+
+    // Reconciliação operação a operação: aponta QUAL operação divergiu, não só a conta.
+    reconcile() {
+      var self = this, out = [], ids = [], seen = {};
+      this.events.forEach(function (e) { if (!seen[e.aggregate_id]) { seen[e.aggregate_id] = true; ids.push(e.aggregate_id); } });
+      ids.forEach(function (id) {
+        var l = new Ledger();
+        self._streamFor(id).forEach(function (e) { l.project(e); });
+        Object.keys(RECONCILED_ACCOUNTS).forEach(function (acc) {
+          var cur = RECONCILED_ACCOUNTS[acc];
+          var book = l.balance(acc);
+          var real = (self.providers[id] && self.providers[id][acc]) ? self.providers[id][acc].minor : 0;
+          if (book === 0 && real === 0) return;
+          out.push({ op: id, account: acc, currency: cur, ledger: book, provider: real, diff: real - book, ok: real - book === 0 });
+        });
+      });
+      return out;
+    }
+
+    providerStatements() {
+      var provs = this.providers, agg = {};
+      Object.keys(provs).forEach(function (op) {
+        Object.keys(provs[op]).forEach(function (acc) {
+          var e = provs[op][acc];
+          if (!agg[acc]) agg[acc] = { minor: 0, currency: e.currency };
+          agg[acc].minor += e.minor;
+        });
+      });
+      return Object.keys(agg).filter(function (k) { return agg[k].minor !== 0; })
+        .map(function (k) { return { account: k, minor: agg[k].minor, currency: agg[k].currency }; });
+    }
+
+    reset() { this.events = []; this.providers = {}; this.webhooks = {}; this.counter = 1000; this.whkDelivered = 0; this._persist(); }
+  }
+
+  // ─────────────── helpers ───────────────
+  function rnd() { return Math.floor(Math.random() * 0xffff).toString(16); }
+  function round2(x) { return Math.round(x * 100) / 100; }
+  function readJson(s, k, fb) { try { var v = s.getItem(k); return v == null ? fb : JSON.parse(v); } catch (e) { return fb; } }
+  function memoryStorage() { var m = {}; return { getItem: function (k) { return k in m ? m[k] : null; }, setItem: function (k, v) { m[k] = v; }, removeItem: function (k) { delete m[k]; } }; }
+
+  var SquadFX = { Engine: Engine, FxOperation: FxOperation, Ledger: Ledger, State: State, TERMINAL: TERMINAL, CHANNEL: CHANNEL, CURRENCIES: CURRENCIES, DomainError: DomainError, ConcurrencyError: ConcurrencyError, formatMoney: formatMoney, memoryStorage: memoryStorage, QUOTE_TTL_SECONDS: QUOTE_TTL_SECONDS, IOF_BPS: IOF_BPS };
+  if (typeof module !== 'undefined' && module.exports) module.exports = SquadFX;
+  else global.SquadFX = SquadFX;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/**
+ * Adaptadores de backend. A UI fala com uma interface assíncrona única; só a
+ * fonte de dados muda:
+ *   - LocalBackend: motor de domínio JS rodando no navegador (localStorage).
+ *   - HttpBackend:  a API PHP real (fetch para /api), mesma modelagem, SQLite.
+ *
+ * O mesmo painel serve os dois mundos — é o que permite um link clicável (Local)
+ * e um sistema de verdade (Http) sem duplicar a interface.
+ */
+(function (global) {
+  'use strict';
+
+  function safeStorage() {
+    // localStorage pode não existir ou lançar em iframes sandbox; cai para memória.
+    try {
+      var t = '__sqfx__';
+      localStorage.setItem(t, '1');
+      localStorage.removeItem(t);
+      return localStorage;
+    } catch (e) {
+      return global.SquadFX.memoryStorage();
+    }
+  }
+
+  class LocalBackend {
+    constructor() {
+      this.engine = new global.SquadFX.Engine(safeStorage());
+      this.mode = 'LOCAL';
+    }
+    async createOperation(g, r, f, b, ch) { return this.engine.createOperation(g, r, f, b, ch); }
+    async listOperations() { return this.engine.listOperations(); }
+    async getOperation(id) { return this.engine.getOperation(id); }
+    async advance(id) { return this.engine.advance(id); }
+    async advanceWebhook(provider, eventId, id) { return this.engine.ingestWebhook(eventId, provider, id); }
+    async flagReview(id) { return this.engine.flagReview(id); }
+    async approveCompliance(id) { return this.engine.approveCompliance(id); }
+    async rejectCompliance(id) { return this.engine.rejectCompliance(id); }
+    async expireQuote(id) { return this.engine.expireQuote(id); }
+    async failConversion(id) { return this.engine.failConversion(id); }
+    async convertHighSlippage(id) { return this.engine.convertHighSlippage(id); }
+    async injectLostEvent(id) { return this.engine.injectLostEvent(id); }
+    async globalLedger() { return this.engine.globalLedger(); }
+    async reconcile() { return this.engine.reconcile(); }
+    async providerStatements() { return this.engine.providerStatements(); }
+    async notifications() { return this.engine.notifications(); }
+    async webhookStats() { return this.engine.webhookStats(); }
+    async reset() { return this.engine.reset(); }
+  }
+
+  class HttpBackend {
+    constructor(base) { this.base = base || '/api'; this.mode = 'API'; }
+    async _req(method, path, body) {
+      const res = await fetch(this.base + path, {
+        method: method,
+        headers: body ? { 'Content-Type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const text = await res.text();
+      const data = text ? JSON.parse(text) : null;
+      if (!res.ok) throw new Error((data && data.error) || ('HTTP ' + res.status));
+      return data;
+    }
+    async createOperation(g, r, f, b, ch) { return (await this._req('POST', '/operations', { gross: g, rate: r, fee_bps: f, beneficiary: b, channel: ch })).id; }
+    async listOperations() { return this._req('GET', '/operations'); }
+    async getOperation(id) { return this._req('GET', '/operations/' + id); }
+    async advance(id) { return this._req('POST', '/operations/' + id + '/advance'); }
+    async advanceWebhook(provider, eventId, id) { return this._req('POST', '/webhooks/' + provider, { op_id: id, event_id: eventId }); }
+    async flagReview(id) { return this._req('POST', '/operations/' + id + '/review'); }
+    async approveCompliance(id) { return this._req('POST', '/operations/' + id + '/compliance/approve'); }
+    async rejectCompliance(id) { return this._req('POST', '/operations/' + id + '/compliance/reject'); }
+    async expireQuote(id) { return this._req('POST', '/operations/' + id + '/expire'); }
+    async failConversion(id) { return this._req('POST', '/operations/' + id + '/fail-conversion'); }
+    async convertHighSlippage(id) { return this._req('POST', '/operations/' + id + '/slippage'); }
+    async injectLostEvent(id) { return this._req('POST', '/operations/' + id + '/inject-lost-event'); }
+    async globalLedger() { return this._req('GET', '/ledger'); }
+    async reconcile() { return this._req('POST', '/reconcile'); }
+    async providerStatements() { return this._req('GET', '/providers'); }
+    async notifications() { return this._req('GET', '/notifications'); }
+    async webhookStats() { return this._req('GET', '/webhook-stats'); }
+    async reset() { return this._req('POST', '/reset'); }
+  }
+
+  global.SquadFXBackend = { LocalBackend, HttpBackend };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/**
+ * Squad FX — Console de Operações (UI).
+ * Vanilla JS, sem build. Fala só com a interface `backend` (Local ou Http).
+ */
+(function () {
+  'use strict';
+
+  var fmt = window.SquadFX.formatMoney;
+  var CHANNEL = window.SquadFX.CHANNEL;
+  var TTL = window.SquadFX.QUOTE_TTL_SECONDS;
+  var IOF_BPS = window.SquadFX.IOF_BPS;
+
+  var state = {
+    backend: null, ops: [], selectedId: null, detail: null,
+    recon: [], providers: [], global: null, notes: [], whk: null, auto: false,
+    modal: false, modalChannel: 'FIAT', lastWebhook: null,
+  };
+  var autoTimer = null, tickTimer = null;
+
+  function nowEpoch() { return Math.floor(Date.now() / 1000); }
+  function fmtCountdown(secs) {
+    if (secs <= 0) return 'expirada';
+    var m = Math.floor(secs / 60), s = secs % 60;
+    return m + ':' + String(s).padStart(2, '0');
+  }
+
+  var STATE_META = {
+    QUOTED: ['amber', 'Cotada'], DEPOSIT_CONFIRMED: ['amber', 'Depósito confirmado'],
+    IN_REVIEW: ['purple', 'Em revisão'], COMPLIANCE_APPROVED: ['purple', 'Compliance OK'],
+    CONVERTED: ['teal', 'Convertida'], SETTLED: ['teal', 'Liquidada'], PAID_OUT: ['teal', 'Paga'],
+    RECONCILED: ['green', 'Conciliada'], REFUNDING: ['red', 'Estornando'],
+    REFUNDED: ['dim', 'Estornada'], CANCELLED: ['dim', 'Cancelada'], FAILED: ['red', 'Falhou'],
+  };
+  function pill(st) { var m = STATE_META[st] || ['dim', st]; return '<span class="pill ' + m[0] + '">' + m[1] + '</span>'; }
+
+  var STEPS = [
+    ['quote.created', 'Cotação'], ['deposit.confirmed', 'Depósito'], ['compliance.approved', 'Compliance'],
+    ['conversion.executed', 'Conversão'], ['settlement.completed', 'Liquidação'],
+    ['payout.completed', 'Payout'], ['operation.reconciled', 'Conciliação'],
+  ];
+  var HAPPY = ['QUOTED', 'DEPOSIT_CONFIRMED', 'COMPLIANCE_APPROVED', 'CONVERTED', 'SETTLED', 'PAID_OUT'];
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function chanTag(ch) { return ch === 'CRYPTO' ? '<span class="pill teal" style="margin-left:8px">CRYPTO</span>' : '<span class="pill amber" style="margin-left:8px">FIAT</span>'; }
+
+  // ─────────────────── data flow ───────────────────
+  // Resiliente: a listagem é a fonte da verdade. Se a op selecionada sumiu
+  // (ex.: banco resetado sob a aba aberta), deseleciona em silêncio — sem toast
+  // assustador nem detalhe fantasma. Cada consulta falha isolada, não aborta o refresh.
+  async function refresh() {
+    try { state.ops = await state.backend.listOperations(); } catch (e) { state.ops = []; }
+    if (state.selectedId && !state.ops.some(function (o) { return o.id === state.selectedId; })) { state.selectedId = null; state.detail = null; state.lastWebhook = null; }
+    if (!state.selectedId && state.ops.length) state.selectedId = state.ops[0].id;
+    if (state.selectedId) {
+      try { state.detail = await state.backend.getOperation(state.selectedId); }
+      catch (e) { state.detail = null; state.selectedId = null; }
+    } else { state.detail = null; }
+    try { state.recon = await state.backend.reconcile(); } catch (e) { state.recon = []; }
+    try { state.providers = await state.backend.providerStatements(); } catch (e) { state.providers = []; }
+    try { state.global = await state.backend.globalLedger(); } catch (e) { state.global = null; }
+    try { state.notes = await state.backend.notifications(); } catch (e) { state.notes = []; }
+    try { state.whk = await state.backend.webhookStats(); } catch (e) { state.whk = null; }
+    render();
+  }
+
+  function call(promise, okMsg) {
+    Promise.resolve(promise).then(function () { if (okMsg) toast(okMsg, 'ok'); return refresh(); })
+      .catch(function (e) { toast(e.message, 'err'); refresh(); });
+  }
+
+  // provedor responsável pela confirmação, por estado (só rótulo do webhook)
+  function providerFor(d) {
+    switch (d.state) {
+      case 'QUOTED': return d.channel === 'CRYPTO' ? 'on-chain' : 'banco';
+      case 'DEPOSIT_CONFIRMED': return 'identidade';
+      case 'COMPLIANCE_APPROVED': return d.channel === 'CRYPTO' ? 'liquidez' : 'exchange';
+      case 'CONVERTED': case 'SETTLED': return 'liquidez';
+      default: return 'interno';
+    }
+  }
+  function rid() { return 'whk-' + Math.floor(Math.random() * 0xffffff).toString(16); }
+
+  // Avanço do pipeline SEMPRE via webhook idempotente.
+  function advanceViaWebhook(d) {
+    var provider = providerFor(d), eventId = rid();
+    state.lastWebhook = { opId: d.id, eventId: eventId, provider: provider };
+    Promise.resolve(state.backend.advanceWebhook(provider, eventId, d.id))
+      .then(function (r) { if (r && r.duplicate) toast('Webhook duplicado — ignorado.', 'ok'); return refresh(); })
+      .catch(function (e) { toast(e.message, 'err'); refresh(); });
+  }
+  function replayWebhook() {
+    var w = state.lastWebhook; if (!w) return;
+    Promise.resolve(state.backend.advanceWebhook(w.provider, w.eventId, w.opId))
+      .then(function (r) {
+        toast(r && r.duplicate ? '↻ Webhook reentregue: duplicata ignorada — creditado 1×.' : 'Webhook processado.', 'ok');
+        return refresh();
+      }).catch(function (e) { toast(e.message, 'err'); refresh(); });
+  }
+
+  // ─────────────────── render ───────────────────
+  function render() {
+    var root = document.getElementById('app');
+    root.innerHTML = topbar() + '<div class="layout">' + oplist() + '<div class="main">' + main() + '</div></div>';
+    if (state.modal) { root.insertAdjacentHTML('beforeend', modal()); updatePreview(); }
+    startTick();
+  }
+
+  // Atualiza só o contador da janela (sem re-render pesado a cada segundo).
+  function startTick() {
+    if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+    var d = state.detail;
+    if (!d || d.state !== 'QUOTED' || !d.expiresAt) return;
+    tickTimer = setInterval(function () {
+      var el = document.getElementById('qttl');
+      if (!el) { clearInterval(tickTimer); tickTimer = null; return; }
+      var left = d.expiresAt - nowEpoch();
+      el.textContent = fmtCountdown(left);
+      if (left <= 0) { el.textContent = 'expirada'; clearInterval(tickTimer); tickTimer = null; }
+    }, 1000);
+  }
+
+  function topbar() {
+    var badge = state.backend.mode === 'API'
+      ? '<span class="mode-badge api">● API · SQLite</span>'
+      : '<span class="mode-badge">● LOCAL · localStorage</span>';
+    return '<div class="topbar">' +
+      '<div class="brand"><b>Squad <span class="fx">FX</span></b><small>console de operações</small></div>' + badge +
+      '<div class="spacer"></div>' +
+      '<label class="toggle"><input type="checkbox" id="autochk"' + (state.auto ? ' checked' : '') + '> auto</label>' +
+      '<button class="tbtn ghost" data-action="seed">Popular exemplo</button>' +
+      '<button class="tbtn ghost danger" data-action="reset">Reset</button>' +
+      '<button class="tbtn primary" data-action="new">+ Nova operação</button>' +
+    '</div>';
+  }
+
+  function oplist() {
+    var cards = state.ops.length ? state.ops.map(function (o) {
+      return '<button class="opcard ' + (o.id === state.selectedId ? 'sel' : '') + '" data-action="select" data-id="' + o.id + '">' +
+        '<div class="row1"><span class="oid">' + o.id + ' ' + (o.channel === 'CRYPTO' ? '<span style="color:var(--teal)">◈</span>' : '<span style="color:var(--amber)">◆</span>') + (o.slippageAlert ? ' <span title="slippage acima da tolerância" style="color:var(--amber)">⚠</span>' : '') + '</span>' + pill(o.state) + '</div>' +
+        '<div class="row1"><span class="amount">' + fmt(o.gross, o.currency) + '</span><span class="bnf">' + esc(o.beneficiary) + '</span></div>' +
+      '</button>';
+    }).join('') : '<div style="color:var(--dim);font-size:13px;padding:8px 4px">Nenhuma operação. Crie uma ou popule o exemplo.</div>';
+    return '<div class="oplist"><div class="oplist-head"><span>Operações · ' + state.ops.length + '</span></div>' + cards + '</div>';
+  }
+
+  function main() {
+    if (!state.detail) {
+      return '<div class="empty"><h3>Selecione ou crie uma operação</h3>' +
+        '<div>Cada operação é uma máquina de estados event-sourced.<br>Dirija o pipeline pelos botões e veja o ledger fechar em tempo real.</div></div>';
+    }
+    var d = state.detail;
+    return detailHead(d) + stepper(d) + actions(d) +
+      '<div class="panels">' + eventPanel(d) + ledgerPanel(d) + '</div>' + globalSection() + monitor();
+  }
+
+  // Read model derivado dos eventos: notificações + saúde da entrega de webhooks.
+  function monitor() {
+    var notes = state.notes || [];
+    var rows = notes.length ? notes.slice(0, 12).map(function (n) {
+      return '<div class="note ' + n.sev + '"><span class="dot"></span>' +
+        '<span class="nmsg">' + esc(n.msg) + '</span>' +
+        '<span class="nop">' + n.op + '</span></div>';
+    }).join('') : '<div style="color:var(--dim);font-size:13px;padding:8px 4px">Sem notificações ainda.</div>';
+
+    var w = state.whk || { delivered: 0, processed: 0 };
+    var absorbed = Math.max(0, w.delivered - w.processed);
+    var whkHtml =
+      '<div class="whk-grid">' +
+        '<div class="whk-cell"><span class="whk-n">' + w.delivered + '</span><span class="whk-l">entregas</span></div>' +
+        '<div class="whk-cell"><span class="whk-n">' + w.processed + '</span><span class="whk-l">processadas</span></div>' +
+        '<div class="whk-cell ' + (absorbed > 0 ? 'good' : '') + '"><span class="whk-n">' + absorbed + '</span><span class="whk-l">retries absorvidos</span></div>' +
+      '</div>' +
+      '<div style="padding:0 16px 14px;font-size:12px;color:var(--dim)">Provedores reentregam (at-least-once). O inbox idempotente credita 1× — a diferença é retry absorvido, não dinheiro duplicado.</div>';
+
+    return '<div class="panels" style="margin-top:20px">' +
+      '<div class="panel"><h4>Notificações · projeção de eventos</h4><div class="body notes">' + rows + '</div></div>' +
+      '<div class="panel"><h4>Entrega de webhooks · idempotência</h4>' + whkHtml + '</div>' +
+    '</div>';
+  }
+
+  function detailHead(d) {
+    var usd = fmt(d.estimatedUsd, 'USD');
+    var rateBit = d.channel === 'CRYPTO' ? 'stablecoin on-chain' : d.quotedRate + ' BRL/USD';
+    return '<div class="dhead"><div>' +
+      '<div class="oid">' + d.id + chanTag(d.channel) + '</div>' +
+      '<div class="flow"><span class="brl">' + fmt(d.gross, d.entryCurrency) + '</span><span class="arrow">→</span><span class="usd">' + usd + '</span></div>' +
+      '<div class="bnf">para ' + esc(d.beneficiary) + ' · spread ' + (d.fee / d.gross * 100).toFixed(1) + '% · ' + rateBit + '</div>' +
+    '</div><div>' + pill(d.state) + '</div></div>';
+  }
+
+  function stepper(d) {
+    var present = {}; d.events.forEach(function (e) { present[e.type] = true; });
+    var crypto = d.channel === 'CRYPTO';
+    var doneUpTo = -1; STEPS.forEach(function (s, i) { if (present[s[0]]) doneUpTo = i; });
+    var next = doneUpTo + 1; if (crypto && next === 3) next = 4; // pula conversão
+    var current = HAPPY.indexOf(d.state) !== -1 ? next : -1;
+
+    var html = '<div class="stepper">' + STEPS.map(function (s, i) {
+      var cls;
+      if (crypto && i === 3) cls = 'skip';
+      else if (i <= doneUpTo) cls = 'done';
+      else if (i === current) cls = 'current';
+      else cls = '';
+      var lbl = (crypto && i === 3) ? 'Conversão <span style="font-size:9px">(N/A)</span>' : s[1];
+      return '<div class="step ' + cls + '"><div class="bar"></div><div class="dot"></div><div class="lbl">' + lbl + '</div></div>';
+    }).join('') + '</div>';
+
+    if (d.conversion && d.conversion.slippage_alert) {
+      html += branch('alert', '⚠ Slippage de ' + d.conversion.slippage_bps + ' bps na conversão (tolerância 100 bps) — preço executado fora da janela travada. Alerta de risco gerado, operação sinalizada.');
+    }
+    if (d.state === 'QUOTED') {
+      var left = d.expiresAt ? d.expiresAt - nowEpoch() : TTL;
+      var expired = left <= 0;
+      html += branch(expired ? 'cancel' : 'review', '⏱ Trava de preço válida por ' + Math.round(TTL / 60) + ' min — restam <b id="qttl">' + fmtCountdown(left) + '</b>. Depósito fora da janela é recusado (deposit.expired), sem custo.');
+    }
+    else if (d.state === 'IN_REVIEW') html += branch('review', '⏸ Em revisão manual — a operação está pausada aguardando decisão de compliance.');
+    else if (d.state === 'REFUNDING') html += branch('refund', '↩ Saga de estorno em andamento — devolvendo os fundos ao cliente.');
+    else if (d.state === 'REFUNDED') html += branch('refund', '↩ Operação estornada — fundos devolvidos, ledger zerado.');
+    else if (d.state === 'CANCELLED') {
+      var expiredDep = d.events.some(function (e) { return e.type === 'deposit.expired'; });
+      html += branch('cancel', expiredDep
+        ? '✕ Cancelada — depósito chegou após a janela de ' + Math.round(TTL / 60) + ' min (deposit.expired), sem custo.'
+        : '✕ Cancelada — janela de cotação expirou sem depósito, sem custo.');
+    }
+    else if (d.state === 'RECONCILED') html += branch('done', '✓ Concluída e conciliada — cada centavo de entrada bate com saída + taxas.');
+    return html;
+  }
+  function branch(kind, txt) { return '<div class="branch-note ' + kind + '">' + txt + '</div>'; }
+
+  function actions(d) {
+    var s = d.state, id = d.id, crypto = d.channel === 'CRYPTO', btns = [];
+    function go(label) { return '<button class="abtn go" data-action="advance" data-id="' + id + '">▶ ' + label + '</button>'; }
+    function b(cls, act, label) { return '<button class="abtn ' + cls + '" data-action="' + act + '" data-id="' + id + '">' + label + '</button>'; }
+
+    if (s === 'QUOTED') { btns.push(go('Confirmar depósito' + (crypto ? ' (on-chain)' : ' (PIX)'))); btns.push(b('warn', 'expire', 'Expirar janela')); }
+    else if (s === 'DEPOSIT_CONFIRMED') { btns.push(go('Aprovar compliance')); btns.push(b('', 'review', 'Enviar p/ revisão')); btns.push(b('bad', 'reject', 'Reprovar (sanção)')); }
+    else if (s === 'IN_REVIEW') { btns.push(b('approve', 'approve', '✓ Aprovar manualmente')); btns.push(b('bad', 'reject', '✕ Reprovar')); }
+    else if (s === 'COMPLIANCE_APPROVED') {
+      if (crypto) { btns.push(go('Liquidar (off-ramp)')); }
+      else { btns.push(go('Executar conversão')); btns.push(b('warn', 'slippage', '⚡ Slippage alto')); btns.push(b('bad', 'fail', 'Falhar conversão')); btns.push(b('warn', 'lost', '⚠ Perder evento')); }
+    }
+    else if (s === 'CONVERTED') btns.push(go('Liquidar (off-ramp)'));
+    else if (s === 'SETTLED') btns.push(go('Pagar (payout)'));
+    else if (s === 'PAID_OUT') btns.push(go('Reconciliar & fechar'));
+    else if (s === 'REFUNDING') btns.push(go('Concluir estorno'));
+    else btns.push('<span class="hint">Operação em estado terminal — nada a fazer.</span>');
+
+    // reentrega de webhook (prova idempotência) quando há um último webhook desta op
+    if (state.lastWebhook && state.lastWebhook.opId === id && HAPPY.indexOf(s) !== -1) {
+      btns.push('<button class="abtn" data-action="replay" data-id="' + id + '" title="Reenvia o mesmo provider_event_id">↻ Reentregar webhook</button>');
+    }
+
+    var note = '';
+    if (HAPPY.indexOf(s) !== -1) note = '<span class="hint">▶ dispara um webhook idempotente do provedor <b>' + providerFor(d) + '</b>. Reentregar o mesmo é no-op.</span>';
+    else if (s === 'COMPLIANCE_APPROVED' && !crypto) note = '<span class="hint">“Perder evento” simula a exchange executando sem gravar o fato → a reconciliação pega.</span>';
+    if (note) btns.push(note);
+    return '<div class="actions">' + btns.join('') + '</div>';
+  }
+
+  function evSummary(e) {
+    var p = e.payload;
+    switch (e.type) {
+      case 'quote.created': return fmt(p.gross, p.entry_currency) + ' · spread ' + (p.fee_bps / 100) + '%' + (p.iof ? ' · IOF ' + fmt(p.iof, p.entry_currency) : '') + ' · ' + (p.channel === 'CRYPTO' ? 'trilho on-chain' : p.quoted_rate + ' BRL/USD');
+      case 'deposit.confirmed': return p.channel + ' · ' + fmt(p.amount, p.currency) + ' · ' + p.provider_ref;
+      case 'deposit.expired': return 'depósito fora da janela de ' + Math.round(TTL / 60) + ' min — recusado';
+      case 'quote.expired': return 'janela de cotação expirou';
+      case 'compliance.review_required': return p.reason;
+      case 'compliance.approved': return 'screening ' + p.screening_ref;
+      case 'compliance.rejected': return p.reason;
+      case 'conversion.executed': return fmt(p.net_brl, 'BRL') + ' → ' + fmt(p.usdc_out, 'USDC') + ' · taxa ' + p.executed_rate + ' · slippage ' + p.slippage_bps + 'bps' + (p.slippage_alert ? ' ⚠ ALERTA' : '');
+      case 'conversion.failed': return p.reason;
+      case 'settlement.completed': return p.channel === 'CRYPTO' ? (fmt(p.net_usdc, 'USDC') + ' → ' + fmt(p.usd_out, 'USD')) : (fmt(p.usdc_in, 'USDC') + ' → ' + fmt(p.usd_out, 'USD'));
+      case 'payout.completed': return fmt(p.usd, 'USD') + ' · ' + p.provider_ref;
+      case 'operation.reconciled': return 'ledger conferido, operação encerrada';
+      case 'refund.initiated': return 'motivo: ' + p.reason + ' · ' + fmt(p.amount, p.currency);
+      case 'refund.completed': return fmt(p.amount, p.currency) + ' · ' + p.provider_ref;
+      case 'operation.cancelled': return p.reason;
+      default: return '';
+    }
+  }
+  function isFailEvt(t) { return /expired|failed|rejected|review|cancelled/.test(t); }
+
+  function eventPanel(d) {
+    var rows = d.events.map(function (e) {
+      return '<div class="evt">' +
+        '<span class="seq">' + String(e.seq).padStart(2, '0') + '</span>' +
+        '<span class="name ' + (isFailEvt(e.type) ? 'fail' : '') + '">' + e.type + '</span>' +
+        '<span class="meta">v' + e.aggregate_version + '</span>' +
+        '<span class="sub">' + esc(evSummary(e)) + '</span>' +
+      '</div>';
+    }).join('');
+    return '<div class="panel"><h4>Log de eventos · a fonte da verdade</h4><div class="body">' + rows + '</div></div>';
+  }
+
+  function ledgerPanel(d) {
+    var rows = d.ledger.length ? d.ledger.map(function (l) {
+      return '<tr><td class="acc">' + l.account + '</td><td class="val ' + (l.minor < 0 ? 'neg' : '') + '">' + fmt(l.minor, l.currency) + '</td></tr>';
+    }).join('') : '<tr><td class="acc" style="color:var(--dim)">— sem lançamentos ainda —</td><td></td></tr>';
+    var chips = ['BRL', 'USDC', 'USD'].filter(function (c) { return d.trialBalance[c] !== undefined; }).map(function (c) {
+      var v = d.trialBalance[c] || 0;
+      return '<span class="tb-chip ' + (v === 0 ? '' : 'bad') + '">' + (v === 0 ? '✓' : '✗') + ' ' + c + ' ' + fmt(v, c) + '</span>';
+    }).join('');
+    return '<div class="panel"><h4>Ledger da operação · dupla entrada</h4><table class="ltab"><tbody>' + rows + '</tbody></table>' +
+      '<div class="tb-chips">' + chips + '</div></div>';
+  }
+
+  function globalSection() {
+    var flagged = state.recon.filter(function (r) { return !r.ok; });
+    var reconRows = state.recon.length ? state.recon.map(function (r) {
+      return '<tr class="' + (r.ok ? '' : 'bad') + '">' +
+        '<td class="acc"><span class="nop">' + (r.op || '—') + '</span></td>' +
+        '<td class="acc">' + r.account + '</td><td>' + fmt(r.ledger, r.currency) + '</td><td>' + fmt(r.provider, r.currency) + '</td>' +
+        '<td>' + (r.diff === 0 ? '—' : fmt(r.diff, r.currency)) + '</td>' +
+        '<td class="' + (r.ok ? 'ok' : 'flag') + '">' + (r.ok ? '✓ concilia' : '✗ DIVERGE') + '</td></tr>';
+    }).join('') : '<tr><td class="acc" style="color:var(--dim)" colspan="6">sem contas de custódia com movimento</td></tr>';
+    var summary = flagged.length
+      ? '<div class="recon-summary bad">✗ ' + flagged.length + ' divergência(s) → operação sobe para investigação manual.</div>'
+      : '<div class="recon-summary ok">✓ Tudo conciliado — extratos dos provedores batem com o ledger.</div>';
+
+    var provRows = state.providers.length ? state.providers.map(function (pv) {
+      return '<tr><td class="acc">' + pv.account + '</td><td class="val">' + fmt(pv.minor, pv.currency) + '</td></tr>';
+    }).join('') : '<tr><td class="acc" style="color:var(--dim)">— sem movimento —</td><td></td></tr>';
+
+    var gtb = state.global ? state.global.trialBalance : {};
+    var gchips = Object.keys(gtb).map(function (c) {
+      var v = gtb[c] || 0;
+      return '<span class="tb-chip ' + (v === 0 ? '' : 'bad') + '">' + (v === 0 ? '✓' : '✗') + ' ' + c + ' ' + fmt(v, c) + '</span>';
+    }).join('') || '<span class="tb-chip">sem dados</span>';
+
+    return '<div class="global"><h3>Visão global · conciliação entre provedores</h3>' +
+      '<table class="recon"><thead><tr><th>Operação</th><th>Conta de custódia</th><th>Nosso ledger</th><th>Extrato do provedor</th><th>Δ</th><th>Status</th></tr></thead><tbody>' + reconRows + '</tbody></table>' +
+      summary +
+      '<div class="panels" style="margin-top:20px">' +
+        '<div class="panel"><h4>Extratos dos provedores · mundo real</h4><table class="ltab"><tbody>' + provRows + '</tbody></table></div>' +
+        '<div class="panel"><h4>Balancete global · deve somar zero por moeda</h4><div class="tb-chips" style="border-top:none">' + gchips + '</div>' +
+          '<div style="padding:0 16px 14px;font-size:12px;color:var(--dim)">Soma de todos os lançamentos. Num ledger íntegro, cada moeda fecha em zero.</div></div>' +
+      '</div></div>';
+  }
+
+  // ─────────────────── modal ───────────────────
+  function modal() {
+    var crypto = state.modalChannel === 'CRYPTO';
+    var amountLabel = crypto ? 'Stablecoin a enviar (USDC)' : 'Valor a enviar (R$)';
+    var amountVal = crypto ? '1000.000000' : '5000.00';
+    var rateRow = crypto ? '' :
+      '<div class="field"><label>Taxa de câmbio (BRL por USD)</label><input id="f-rate" type="number" step="0.01" value="5.00"></div>';
+    return '<div class="overlay" data-action="modal-bg"><div class="modal" data-stop="1">' +
+      '<h3>Nova operação de câmbio</h3><p class="sub">Trava a cotação. O dinheiro só se move quando as confirmações chegarem.</p>' +
+      '<div class="field"><label>Trilho de entrada</label><div class="seg">' +
+        '<button class="seg-btn ' + (!crypto ? 'on' : '') + '" data-action="ch-fiat">◆ FIAT · PIX (BRL)</button>' +
+        '<button class="seg-btn ' + (crypto ? 'on' : '') + '" data-action="ch-crypto">◈ CRYPTO · on-chain (USDC)</button>' +
+      '</div></div>' +
+      '<div class="field"><label>' + amountLabel + '</label><input id="f-amount" type="number" step="0.01" value="' + amountVal + '"></div>' +
+      rateRow +
+      '<div class="field"><label>Spread (%)</label><input id="f-spread" type="number" step="0.1" value="2.0"></div>' +
+      '<div class="field"><label>Beneficiário</label><input id="f-bnf" type="text" value="ACME Corp (US)"></div>' +
+      '<div class="preview" id="f-preview"></div>' +
+      '<div class="modal-actions"><button class="tbtn ghost" data-action="modal-close">Cancelar</button>' +
+      '<button class="tbtn primary" data-action="create-submit">Criar cotação</button></div>' +
+    '</div></div>';
+  }
+  function updatePreview() {
+    var el = document.getElementById('f-preview'); if (!el) return;
+    var crypto = state.modalChannel === 'CRYPTO';
+    var cur = crypto ? 'USDC' : 'BRL', scale = crypto ? 1000000 : 100;
+    var amount = Math.round((parseFloat(document.getElementById('f-amount').value) || 0) * scale);
+    var rate = crypto ? 1 : (parseFloat((document.getElementById('f-rate') || {}).value) || 1);
+    var spread = parseFloat(document.getElementById('f-spread').value) || 0;
+    var fee = Math.floor(amount * (spread * 100) / 10000);
+    var iof = crypto ? 0 : Math.floor(amount * IOF_BPS / 10000);
+    var net = amount - fee - iof;
+    var usd = crypto ? Math.floor(net / 10000) : Math.round(net / rate);
+    el.innerHTML = 'Entrada: <span class="' + (crypto ? 'teal' : 'amber') + '">' + fmt(amount, cur) + '</span><br>' +
+      '− spread ' + spread + '%: ' + fmt(fee, cur) + '<br>' +
+      (crypto ? '' : '− IOF ' + (IOF_BPS / 100) + '%: ' + fmt(iof, cur) + '<br>') +
+      'líquido: ' + fmt(net, cur) + (crypto ? ' (off-ramp direto)' : ' ÷ ' + rate) + '<br>' +
+      'saída ≈ <span class="teal">' + fmt(usd, 'USD') + '</span>';
+  }
+
+  // ─────────────────── seed ───────────────────
+  async function seed() {
+    var b = state.backend;
+    await b.reset();
+    await b.createOperation(320000, 5.03, 150, 'Mendez Trading (MX)', 'FIAT');
+    var a = await b.createOperation(500000, 5.00, 200, 'ACME Corp (US)', 'FIAT');
+    // caminho feliz por webhook idempotente + 1 reentrega (popula o painel de entregas)
+    var provs = ['banco', 'identidade', 'exchange', 'liquidez', 'liquidez', 'interno'];
+    for (var i = 0; i < 6; i++) {
+      var eid = 'whk-seed-' + a + '-' + i;
+      await b.advanceWebhook(provs[i], eid, a);
+      if (i === 0) await b.advanceWebhook(provs[i], eid, a); // retry do mesmo event_id → absorvido
+    }
+    var cr = await b.createOperation(1500000000, 1, 180, 'Yamada K.K. (JP)', 'CRYPTO'); // 1.500 USDC
+    for (var j = 0; j < 5; j++) await b.advance(cr);
+    var mid = await b.createOperation(1200000, 4.98, 180, 'Duarte Imports (PT)', 'FIAT');
+    await b.advance(mid); await b.advance(mid); await b.advance(mid);
+    var slip = await b.createOperation(680000, 5.02, 190, 'Vitra AG (CH)', 'FIAT');
+    await b.advance(slip); await b.advance(slip); await b.convertHighSlippage(slip);
+    var rev = await b.createOperation(750000, 5.01, 220, 'Kaya Ltd (KE)', 'FIAT');
+    await b.advance(rev); await b.flagReview(rev);
+    var ref = await b.createOperation(90000, 5.05, 250, 'Nkosi Ltd (ZA)', 'FIAT');
+    await b.advance(ref); await b.rejectCompliance(ref); await b.advance(ref);
+    state.selectedId = a;
+  }
+
+  // ─────────────────── auto ───────────────────
+  function setAuto(on) {
+    state.auto = on;
+    if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+    if (on) {
+      autoTimer = setInterval(function () {
+        var d = state.detail;
+        if (!d || d.terminal || d.state === 'IN_REVIEW') { setAuto(false); render(); return; }
+        advanceViaWebhook(d);
+      }, 1500);
+    }
+  }
+
+  // ─────────────────── toast ───────────────────
+  var toastTimer = null;
+  function toast(msg, kind) {
+    var old = document.querySelector('.toast'); if (old) old.remove();
+    var el = document.createElement('div'); el.className = 'toast ' + (kind || ''); el.textContent = msg;
+    document.body.appendChild(el);
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.remove(); }, 3400);
+  }
+
+  // ─────────────────── events ───────────────────
+  document.addEventListener('click', function (ev) {
+    var t = ev.target.closest('[data-action]'); if (!t) return;
+    var act = t.getAttribute('data-action'), id = t.getAttribute('data-id');
+    switch (act) {
+      case 'new': state.modal = true; render(); break;
+      case 'modal-close': state.modal = false; render(); break;
+      case 'modal-bg': if (ev.target === t) { state.modal = false; render(); } break;
+      case 'ch-fiat': state.modalChannel = 'FIAT'; render(); break;
+      case 'ch-crypto': state.modalChannel = 'CRYPTO'; render(); break;
+      case 'create-submit': submitCreate(); break;
+      case 'select': state.selectedId = id; refresh(); break;
+      case 'advance': advanceViaWebhook(state.detail); break;
+      case 'replay': replayWebhook(); break;
+      case 'expire': call(state.backend.expireQuote(id), 'Janela expirada — operação cancelada.'); break;
+      case 'review': call(state.backend.flagReview(id), 'Enviada para revisão manual.'); break;
+      case 'approve': call(state.backend.approveCompliance(id), 'Compliance aprovado.'); break;
+      case 'reject': call(state.backend.rejectCompliance(id), 'Reprovada — estorno iniciado.'); break;
+      case 'fail': call(state.backend.failConversion(id), 'Conversão falhou — estorno iniciado.'); break;
+      case 'slippage': call(state.backend.convertHighSlippage(id), '⚠ Conversão executada com slippage acima da tolerância — alerta gerado.'); break;
+      case 'lost': call(state.backend.injectLostEvent(id), 'Evento perdido injetado — veja a reconciliação.'); break;
+      case 'seed': call(seed(), 'Exemplo populado.'); break;
+      case 'reset': if (confirm('Apagar todas as operações?')) call(state.backend.reset(), 'Zerado.'); break;
+    }
+  });
+  document.addEventListener('input', function (ev) {
+    if (['f-amount', 'f-rate', 'f-spread'].indexOf(ev.target.id) !== -1) updatePreview();
+  });
+  document.addEventListener('change', function (ev) { if (ev.target.id === 'autochk') setAuto(ev.target.checked); });
+
+  function submitCreate() {
+    var crypto = state.modalChannel === 'CRYPTO', scale = crypto ? 1000000 : 100;
+    var amount = Math.round((parseFloat(document.getElementById('f-amount').value) || 0) * scale);
+    var rate = crypto ? 1 : (parseFloat((document.getElementById('f-rate') || {}).value) || 0);
+    var spread = parseFloat(document.getElementById('f-spread').value) || 0;
+    var bnf = document.getElementById('f-bnf').value || 'Beneficiário Intl.';
+    if (amount <= 0 || rate <= 0) { toast('Valor e taxa devem ser positivos.', 'err'); return; }
+    state.modal = false;
+    Promise.resolve(state.backend.createOperation(amount, rate, Math.round(spread * 100), bnf, state.modalChannel))
+      .then(function (id) { state.selectedId = id; return refresh(); })
+      .then(function () { toast('Operação criada.', 'ok'); })
+      .catch(function (e) { toast(e.message, 'err'); render(); });
+  }
+
+  // ─────────────────── boot ───────────────────
+  window.SquadFXConsole = {
+    start: function (backend, opts) {
+      state.backend = backend; opts = opts || {};
+      Promise.resolve(state.backend.listOperations()).then(function (ops) {
+        if (opts.autoSeed && (!ops || ops.length === 0)) return seed();
+      }).catch(function () {}).then(function () { return refresh(); });
+    },
+  };
+})();
+
+</script>
+<script>
+  // Motor de domínio rodando no navegador (localStorage), auto-populado.
+  SquadFXConsole.start(new SquadFXBackend.LocalBackend(), { autoSeed: true });
+</script>

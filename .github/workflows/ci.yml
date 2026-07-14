@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  domain:
+    name: domain (PHP puro)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: domain
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, bcmath, pdo_sqlite
+          coverage: none
+          tools: composer:v2
+
+      - name: Instalar dependências
+        run: composer install --prefer-dist --no-interaction --no-progress
+
+      - name: Pint
+        run: composer test:pint
+
+      - name: PHPStan
+        run: composer phpstan
+
+      - name: Pest
+        run: composer test
+
+  laravel:
+    name: laravel (Postgres + Redis)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: laravel
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_USERNAME: squadfx
+      DB_PASSWORD: secret
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: 6379
+      REDIS_CLIENT: predis
+
+    services:
+      pgsql:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: squadfx
+          POSTGRES_PASSWORD: secret
+          POSTGRES_DB: squadfx_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U squadfx"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, bcmath, pdo_pgsql, pgsql, pcntl
+          coverage: none
+          tools: composer:v2
+
+      - name: Preparar .env
+        run: |
+          cp .env.example .env
+
+      - name: Instalar dependências
+        run: composer install --prefer-dist --no-interaction --no-progress
+
+      - name: Gerar APP_KEY
+        run: php artisan key:generate
+
+      - name: Pint
+        run: composer test:pint
+
+      - name: PHPStan
+        run: composer phpstan
+
+      - name: Pest (contra Postgres real)
+        run: php artisan test
